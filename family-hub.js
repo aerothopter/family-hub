@@ -58,7 +58,8 @@ class FamilyHubStrategy extends HTMLElement {
     const home = [];
     if (famCals.length) home.push({ type: 'custom:family-calendar-card', calendars: famCals, default_view: 'day', views: ['day'], simple: true });
     if (lists.length) home.push({ type: 'custom:family-hub-tabs', tabs: lists.map(([label, entity]) => ({ label, card: { type: 'todo-list', entity, hide_create: true } })) });
-    // Kids' chore cards are added in the chores phase, once ChoreOps is set up.
+    const chores = (p, goal_height) => ({ type: 'custom:family-chore-card', name: p.name, slug: p.slug, picture: p.picture, color: p.color, goal_height });
+    for (const p of people) if (p.kid) home.push(chores(p, 200));
 
     const views = [view('home', 'Home', 'overview', home)];
     for (const p of people) {
@@ -66,6 +67,7 @@ class FamilyHubStrategy extends HTMLElement {
       const own = has(`calendar.${p.slug}`) ? cal(p) : shared;
       if (own) c.push({ type: 'custom:family-calendar-card', calendars: [own], default_view: 'week',
                         views: p.kid ? ['day', 'week'] : ['day', 'week', 'month'] });
+      if (p.kid) c.push(chores(p, 320));
       if (!p.kid) for (const e of [`todo.${p.slug}`, 'todo.groceries']) if (has(e)) c.push({ type: 'todo-list', entity: e, hide_create: true });
       // Hidden from HA's view tabs: with only Home visible, HA draws no tab bar. The photo bar navigates instead.
       views.push({ ...view(p.slug, p.name, 'person', c), visible: false });
@@ -157,6 +159,7 @@ class FamilyHubView extends HTMLElement {
       .content.overview { grid-template: "a b" 1fr "c d" 1fr / 58fr 42fr; }
       .content.overview > :nth-child(1) { grid-area: a; } .content.overview > :nth-child(2) { grid-area: b; }
       .content.overview > :nth-child(3) { grid-area: c; } .content.overview > :nth-child(4) { grid-area: d; }
+      .content.person:has(> family-chore-card) { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
       .content.person { grid-template-columns: 1fr; grid-auto-rows: minmax(0, auto); grid-template-rows: minmax(0, 1fr); align-content: start; }
       .content > * { min-height: 0; overflow: auto; }
       .left { display: flex; align-items: center; gap: 28px; }
@@ -493,10 +496,122 @@ class FamilyCalendarCard extends HTMLElement {
   }
 }
 
+/* ---------------- Chore card: one kid's ChoreOps chores for today, stars and savings goal ---------------- */
+const CHORE_DONE = ['approved', 'completed', 'approved_in_part', 'completed_in_part', 'completed_by_other'];
+// Reads ChoreOps' per-kid dashboard helper (matched by name), as its dashboard templates do. Pure, exported for the self-check.
+function choreData(states, names) {
+  const want = names.map(n => String(n).toLowerCase());
+  const helper = Object.values(states).find(s => s.attributes.purpose === 'purpose_dashboard_helper'
+    && want.includes(String(s.attributes.user_name).toLowerCase()));
+  if (!helper) return null;
+  const a = helper.attributes;
+  const rows = [...(a.chores || []), ...((a.dashboard_helpers || {}).chore_helper_eids || []).flatMap(e => states[e]?.attributes.chores || [])];
+  const chores = rows.filter(r => r.primary_group === 'today' || r.state === 'overdue').map(r => {
+    const at = states[r.eid]?.attributes || {};
+    return { eid: r.eid, name: r.name, icon: at.icon || 'mdi:checkbox-marked-circle-outline', points: +at.default_points || 0,
+             done: CHORE_DONE.includes(r.state), button: at.can_claim ? at.claim_button_eid : null };
+  }).sort((x, y) => x.done - y.done);
+  const pointsEid = (a.core_sensors || {}).points_eid;
+  const points = Math.floor(+states[pointsEid]?.state || 0);
+  // Savings goal: the kid's most expensive ChoreOps reward.
+  const goal = (a.rewards || []).reduce((g, r) => (+r.cost > +(g?.cost || 0) ? r : g), null);
+  return { points, chores, goal: goal && { name: goal.name, cost: +goal.cost } };
+}
+
+class FamilyChoreCard extends HTMLElement {
+  setConfig(c) { this._c = { goal_height: 200, ...c }; }
+  getCardSize() { return 8; }
+  set hass(h) {
+    this._hass = h;
+    const d = choreData(h.states, [this._c.name, this._c.slug]);
+    const sig = JSON.stringify(d);
+    if (sig === this._sig) return;
+    this._sig = sig; this._d = d;
+    if (!this._party) this._render(); // re-render after the celebration ends
+  }
+  _render() {
+    if (!this.shadowRoot) {
+      this.attachShadow({ mode: 'open' });
+      this.shadowRoot.addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (b) this._done(+b.dataset.i, b); });
+    }
+    const c = this._c, d = this._d;
+    const p = { name: c.name, picture: c.picture, color: c.color };
+    const pct = d?.goal ? Math.min(100, Math.round(d.points / d.goal.cost * 100)) : 0;
+    const goal = `<div class="goal">
+        <img src="/local/goals/${esc(c.slug)}.jpg" style="height:${c.goal_height}px" alt="" onerror="this.remove()">${d?.goal ? `
+        <div class="gname"><span>${esc(d.goal.name)}</span><span>${pct >= 100 ? 'Goal reached!' : `${d.points} / ${d.goal.cost}`}</span></div>
+        <div class="meter" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><div style="width:${this._pct ?? 0}%"></div></div>` : ''}
+      </div>`;
+    const body = !d ? `<div class="empty">Add ${esc(c.name)} as a user in ChoreOps to see chores here.</div>`
+      : !d.chores.length ? `<div class="empty">No chores today 🎉</div>`
+      : d.chores.map((ch, i) => `<div class="row ${ch.done ? 'done' : ''}">
+          <ha-icon icon="${esc(ch.icon)}"></ha-icon><span class="n">${esc(ch.name)}</span>
+          <span class="pts">+${ch.points} <ha-icon icon="mdi:star"></ha-icon></span>
+          ${ch.done ? '<span class="ok"><ha-icon icon="mdi:check-bold"></ha-icon></span>'
+            : `<button data-i="${i}" ${ch.button ? '' : 'disabled'}>${ch.button ? 'Done' : 'Waiting'}</button>`}
+        </div>`).join('');
+    this.shadowRoot.innerHTML = `<style>${BASE_CSS}
+      ha-card { height: 100%; box-sizing: border-box; overflow: auto; border-radius: 28px; padding: 24px;
+                background: ${md('surface-container', '--card-background-color')}; }
+      .head { display: flex; align-items: center; gap: 20px; font-size: 36px; font-weight: 500; margin-bottom: 16px; }
+      .stars { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 40px; color: ${md('tertiary', '--accent-color')}; }
+      .stars ha-icon { --mdc-icon-size: 44px; }
+      .goal { margin-bottom: 16px; }
+      .goal img { display: block; width: 100%; object-fit: cover; border-radius: 20px; margin-bottom: 12px; }
+      .gname { display: flex; justify-content: space-between; font-size: 26px; margin-bottom: 8px; color: ${md('on-surface-variant', '--secondary-text-color')}; }
+      .meter { height: 24px; border-radius: 12px; overflow: hidden; background: ${md('surface-container-highest', '--secondary-background-color')}; }
+      .meter div { height: 100%; border-radius: 12px; background: ${md('tertiary', '--accent-color')}; transition: width 2500ms var(--ease); }
+      .row { position: relative; display: flex; align-items: center; gap: 20px; min-height: 104px; padding: 0 16px; margin-top: 12px;
+             border-radius: 16px; font-size: 30px; background: ${md('surface-container-high', '--secondary-background-color')}; }
+      .row > ha-icon { --mdc-icon-size: 48px; color: ${md('primary', '--primary-color')}; }
+      .row .n { flex: 1; }
+      .pts { display: flex; align-items: center; gap: 4px; font-size: 26px; color: ${md('on-surface-variant', '--secondary-text-color')}; }
+      .pts ha-icon { --mdc-icon-size: 28px; color: ${md('tertiary', '--accent-color')}; }
+      .row button { min-width: 168px; min-height: 88px; border-radius: 44px; font-size: 30px; font-weight: 500;
+                    background: ${md('primary', '--primary-color')}; color: ${md('on-primary', '--text-primary-color')}; }
+      .row button:disabled { background: ${md('surface-container-highest', '--disabled-color')}; color: ${md('on-surface-variant', '--secondary-text-color')}; }
+      .row .ok { min-width: 168px; text-align: center; color: ${md('primary', '--primary-color')}; } .ok ha-icon { --mdc-icon-size: 48px; }
+      .row.done { opacity: 0.55; } .row.done .n { text-decoration: line-through; }
+      .empty { font-size: 28px; padding: 32px 8px; color: ${md('on-surface-variant', '--secondary-text-color')}; }
+      .party { animation: bounce 600ms var(--ease); z-index: 1; }
+      @keyframes bounce { 30% { transform: scale(1.05); } 60% { transform: scale(0.98); } }
+      .burst { position: absolute; right: 84px; top: 50%; pointer-events: none; }
+      .burst ha-icon { position: absolute; --mdc-icon-size: 40px; color: ${md('tertiary', '--accent-color')}; animation: fly 900ms ease-out forwards; }
+      @keyframes fly { to { transform: translate(var(--dx), var(--dy)) scale(0.4) rotate(180deg); opacity: 0; } }
+      .plus { position: absolute; right: 200px; top: 8px; font-size: 44px; font-weight: 700; pointer-events: none;
+              color: ${md('tertiary', '--accent-color')}; animation: up 1500ms var(--ease) forwards; }
+      @keyframes up { to { transform: translateY(-90px); opacity: 0; } }
+      @media (prefers-reduced-motion: reduce) { .party, .burst, .plus { animation: none; } }
+    </style><ha-card>
+      <div class="head">${avatar(p, 72)}${esc(c.name)}<span class="stars"><ha-icon icon="mdi:star"></ha-icon>${d ? d.points : '–'}</span></div>
+      ${goal}${body}
+    </ha-card>`;
+    // Re-render starts the meter at its old width, then it fills slowly to the new one.
+    const bar = this.shadowRoot.querySelector('.meter div');
+    if (bar) requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.width = `${pct}%`; }));
+    this._pct = pct;
+  }
+  _done(i, btn) {
+    const ch = this._d.chores[i];
+    if (!ch?.button || this._party) return;
+    this._hass.callService('button', 'press', { entity_id: ch.button });
+    const row = btn.closest('.row');
+    btn.disabled = true;
+    row.classList.add('party');
+    const stars = Array.from({ length: 10 }, (_, k) => {
+      const a = (k / 10) * 2 * Math.PI, r = 110 + Math.random() * 60;
+      return `<ha-icon icon="mdi:star" style="--dx:${Math.cos(a) * r}px;--dy:${Math.sin(a) * r}px"></ha-icon>`;
+    }).join('');
+    row.insertAdjacentHTML('beforeend', `<span class="burst">${stars}</span><span class="plus">+${ch.points} ★</span>`);
+    this._party = setTimeout(() => { this._party = null; this._render(); }, 1500);
+  }
+}
+
 if (typeof customElements !== 'undefined') {
   customElements.define('ll-strategy-dashboard-family-hub', FamilyHubStrategy);
   customElements.define('family-hub-view', FamilyHubView);
   customElements.define('family-hub-tabs', FamilyHubTabs);
   customElements.define('family-calendar-card', FamilyCalendarCard);
+  customElements.define('family-chore-card', FamilyChoreCard);
 }
-if (typeof module !== 'undefined') module.exports = { FamilyHubStrategy, viewRange, mergeEvents, eventsOn };
+if (typeof module !== 'undefined') module.exports = { FamilyHubStrategy, viewRange, mergeEvents, eventsOn, choreData };
