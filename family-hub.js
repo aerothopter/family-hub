@@ -512,10 +512,12 @@ function choreData(states, names) {
              done: CHORE_DONE.includes(r.state), button: at.can_claim ? at.claim_button_eid : null };
   }).sort((x, y) => x.done - y.done);
   const pointsEid = (a.core_sensors || {}).points_eid;
-  const points = Math.floor(+states[pointsEid]?.state || 0);
+  const pts = states[pointsEid];
+  const points = Math.floor(+pts?.state || 0);
   // Savings goal: the kid's most expensive ChoreOps reward.
   const goal = (a.rewards || []).reduce((g, r) => (+r.cost > +(g?.cost || 0) ? r : g), null);
-  return { points, chores, goal: goal && { name: goal.name, cost: +goal.cost } };
+  // Icon and name chosen in ChoreOps' points settings; with no icon set, ChoreOps' own default is a star.
+  return { points, icon: pts?.attributes.icon || 'mdi:star', unit: pts?.attributes.unit_of_measurement || 'Points', chores, goal: goal && { name: goal.name, cost: +goal.cost } };
 }
 
 class FamilyChoreCard extends HTMLElement {
@@ -534,19 +536,19 @@ class FamilyChoreCard extends HTMLElement {
       this.attachShadow({ mode: 'open' });
       this.shadowRoot.addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (b) this._done(+b.dataset.i, b); });
     }
-    const c = this._c, d = this._d;
+    const c = this._c, d = this._d, icon = esc(d?.icon || 'mdi:star');
     const p = { name: c.name, picture: c.picture, color: c.color };
     const pct = d?.goal ? Math.min(100, Math.round(d.points / d.goal.cost * 100)) : 0;
     const goal = `<div class="goal">
         <img src="/local/goals/${esc(c.slug)}.jpg" style="height:${c.goal_height}px" alt="" onerror="this.remove()">${d?.goal ? `
-        <div class="gname"><span>${esc(d.goal.name)}</span><span>${pct >= 100 ? 'Goal reached!' : `${d.points} / ${d.goal.cost}`}</span></div>
+        <div class="gname"><span>${esc(d.goal.name)}</span><span>${pct >= 100 ? 'Goal reached!' : `${d.points} / ${d.goal.cost} ${esc(d.unit)}`}</span></div>
         <div class="meter" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><div style="width:${this._pct ?? 0}%"></div></div>` : ''}
       </div>`;
     const body = !d ? `<div class="empty">Add ${esc(c.name)} as a user in ChoreOps to see chores here.</div>`
       : !d.chores.length ? `<div class="empty">No chores today 🎉</div>`
       : d.chores.map((ch, i) => `<div class="row ${ch.done ? 'done' : ''}">
           <ha-icon icon="${esc(ch.icon)}"></ha-icon><span class="n">${esc(ch.name)}</span>
-          <span class="pts">+${ch.points} <ha-icon icon="mdi:star"></ha-icon></span>
+          <span class="pts">+${ch.points} <ha-icon icon="${icon}"></ha-icon></span>
           ${ch.done ? '<span class="ok"><ha-icon icon="mdi:check-bold"></ha-icon></span>'
             : `<button data-i="${i}" ${ch.button ? '' : 'disabled'}>${ch.button ? 'Done' : 'Waiting'}</button>`}
         </div>`).join('');
@@ -580,10 +582,11 @@ class FamilyChoreCard extends HTMLElement {
       @keyframes fly { to { transform: translate(var(--dx), var(--dy)) scale(0.4) rotate(180deg); opacity: 0; } }
       .plus { position: absolute; right: 200px; top: 8px; font-size: 44px; font-weight: 700; pointer-events: none;
               color: ${md('tertiary', '--accent-color')}; animation: up 1500ms var(--ease) forwards; }
+      .plus ha-icon { --mdc-icon-size: 44px; }
       @keyframes up { to { transform: translateY(-90px); opacity: 0; } }
       @media (prefers-reduced-motion: reduce) { .party, .burst, .plus { animation: none; } }
     </style><ha-card>
-      <div class="head">${avatar(p, 72)}${esc(c.name)}<span class="stars"><ha-icon icon="mdi:star"></ha-icon>${d ? d.points : '–'}</span></div>
+      <div class="head">${avatar(p, 72)}${esc(c.name)}<span class="stars" aria-label="${esc(d?.unit || '')}"><ha-icon icon="${icon}"></ha-icon>${d ? d.points : '–'}</span></div>
       ${goal}${body}
     </ha-card>`;
     // Re-render starts the meter at its old width, then it fills slowly to the new one.
@@ -600,9 +603,9 @@ class FamilyChoreCard extends HTMLElement {
     row.classList.add('party');
     const stars = Array.from({ length: 10 }, (_, k) => {
       const a = (k / 10) * 2 * Math.PI, r = 110 + Math.random() * 60;
-      return `<ha-icon icon="mdi:star" style="--dx:${Math.cos(a) * r}px;--dy:${Math.sin(a) * r}px"></ha-icon>`;
+      return `<ha-icon icon="${esc(this._d.icon)}" style="--dx:${Math.cos(a) * r}px;--dy:${Math.sin(a) * r}px"></ha-icon>`;
     }).join('');
-    row.insertAdjacentHTML('beforeend', `<span class="burst">${stars}</span><span class="plus">+${ch.points} ★</span>`);
+    row.insertAdjacentHTML('beforeend', `<span class="burst">${stars}</span><span class="plus">+${ch.points} <ha-icon icon="${esc(this._d.icon)}"></ha-icon></span>`);
     this._party = setTimeout(() => { this._party = null; this._render(); }, 1500);
   }
 }
