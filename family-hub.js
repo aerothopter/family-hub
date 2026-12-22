@@ -1,5 +1,5 @@
 // Family Hub for Home Assistant: dashboard strategy + cards.
-// Load as a dashboard resource (JavaScript module): /local/family-hub.js?v=1
+// Installed through HACS (Dashboard repo aerothopter/family-hub).
 // Colors use Material Design 3 variables only (from Material You Theme), so a new seed color restyles everything.
 
 const LANG = () => document.documentElement.lang || undefined;
@@ -117,11 +117,12 @@ class FamilyHubView extends HTMLElement {
   async _build() {
     this._built = true;
     const c = this._c, root = this.attachShadow({ mode: 'open' });
+    const me = c.layout === 'person' && c.people.find(x => x.slug === c.path);
     root.innerHTML = `<style>${BASE_CSS}
       .frame { display: grid; grid-template-rows: 200px 1fr 180px; height: 100vh; box-sizing: border-box;
                background: ${md('surface', '--primary-background-color')}; color: ${md('on-surface', '--primary-text-color')}; }
       .top { display: flex; align-items: center; justify-content: space-between; padding: 0 40px; }
-      .time { font-size: 120px; font-weight: 400; line-height: 1; letter-spacing: -2px; }
+      .time { font-size: 120px; font-weight: 400; line-height: 1; letter-spacing: -2px; white-space: nowrap; }
       .date { font-size: 32px; color: ${md('on-surface-variant', '--secondary-text-color')}; margin-top: 8px; }
       .wx { text-align: right; border-radius: 40px; padding: 20px 32px; background: ${md('surface-container-high', '--card-background-color')}; }
       .wx:active { background: ${md('surface-container-highest', '--secondary-background-color')}; }
@@ -151,14 +152,15 @@ class FamilyHubView extends HTMLElement {
       .drow ha-icon { --mdc-icon-size: 56px; }
       .drow .c { color: ${md('on-surface-variant', '--secondary-text-color')}; }
       .drow .hl { text-align: right; }
-      .wx .d { font-size: 28px; color: ${md('on-surface-variant', '--secondary-text-color')}; margin-top: 8px; }
+      .wx .d { white-space: nowrap; font-size: 28px; color: ${md('on-surface-variant', '--secondary-text-color')}; margin-top: 8px; }
       .content { display: grid; gap: 24px; padding: 0 24px; min-height: 0; overflow: hidden; }
       .content.overview { grid-template: "a b" 1fr "c d" 1fr / 58fr 42fr; }
       .content.overview > :nth-child(1) { grid-area: a; } .content.overview > :nth-child(2) { grid-area: b; }
       .content.overview > :nth-child(3) { grid-area: c; } .content.overview > :nth-child(4) { grid-area: d; }
       .content.person { grid-template-columns: 1fr; grid-auto-rows: minmax(0, auto); grid-template-rows: minmax(0, 1fr); align-content: start; }
       .content > * { min-height: 0; overflow: auto; }
-      .who { display: flex; align-items: center; gap: 20px; font-size: 40px; font-weight: 500; }
+      .left { display: flex; align-items: center; gap: 28px; }
+      .left .av + div .time { font-size: 100px; } /* room for the photo beside 12:59 PM */
       .nav { display: flex; align-items: center; justify-content: space-around; padding: 0 24px;
              background: ${md('surface-container', '--card-background-color')}; }
       .nav button { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 24px; min-width: 140px; min-height: 140px; justify-content: center; border-radius: 28px; }
@@ -168,7 +170,7 @@ class FamilyHubView extends HTMLElement {
       .nav .home ha-icon { --mdc-icon-size: 56px; }
     </style>
     <div class="frame">
-      <div class="top"><div><div class="time"></div><div class="date"></div></div><button class="wx" aria-label="Weather forecast"><div class="t"><ha-icon></ha-icon><span></span></div><div class="d"></div></button></div>
+      <div class="top"><div class="left">${me ? avatar(me, 120) : ''}<div><div class="time"></div><div class="date"></div></div></div><button class="wx" aria-label="Weather forecast"><div class="t"><ha-icon></ha-icon><span></span></div><div class="d"></div></button></div>
       <div class="content ${esc(c.layout)}"></div>
       <div class="nav">
         <button data-go="home" class="${c.path === 'home' ? 'on' : ''}"><span class="home"><ha-icon icon="mdi:home"></ha-icon></span>Home</button>
@@ -186,11 +188,6 @@ class FamilyHubView extends HTMLElement {
     const content = root.querySelector('.content');
     const helpers = await window.loadCardHelpers();
     this._cards = c.content.map(cfg => { const el = helpers.createCardElement(cfg); el.hass = this._hass; return el; });
-    if (c.layout === 'person') {
-      const p = c.people.find(x => x.slug === c.path);
-      if (p) { const who = document.createElement('div'); who.className = 'who'; who.innerHTML = `${avatar(p, 80)}${esc(p.name)}`; content.append(who);
-               content.style.gridTemplateRows = 'auto minmax(0, 1fr)'; }
-    }
     content.append(...this._cards);
     this._renderWeather();
   }
