@@ -10,7 +10,7 @@ const HUES = [0, 120, 240, 60, 180, 300];
 const personColor = i => `hsl(from ${md('primary', '--primary-color')} calc(h + ${HUES[i % HUES.length]}) s l)`;
 const initials = n => String(n || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
 const avatar = (p, size) => p.picture
-  ? `<img class="av" style="width:${size}px;height:${size}px;border-color:${p.color}" src="${esc(p.picture)}" alt="">`
+  ? `<img class="av" style="width:${size}px;height:${size}px" src="${esc(p.picture)}" alt="">`
   : `<span class="av" style="width:${size}px;height:${size}px;background:${p.color};font-size:${size * 0.4}px">${esc(initials(p.name))}</span>`;
 const WX_ICON = { 'clear-night': 'weather-night', cloudy: 'weather-cloudy', exceptional: 'alert-circle-outline', fog: 'weather-fog',
   hail: 'weather-hail', lightning: 'weather-lightning', 'lightning-rainy': 'weather-lightning-rainy', partlycloudy: 'weather-partly-cloudy',
@@ -26,7 +26,7 @@ const navigate = path => {
 const BASE_CSS = `
   :host { --ease: cubic-bezier(0.2, 0, 0, 1); font-family: var(--md-ref-typeface-plain, var(--ha-font-family-body, inherit)); }
   .av { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; object-fit: cover;
-        border: 3px solid transparent; box-sizing: border-box; color: ${md('on-primary', '--text-primary-color')}; flex: none; }
+        box-sizing: border-box; color: ${md('on-primary', '--text-primary-color')}; flex: none; }
   button { font: inherit; color: inherit; border: none; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 `;
 
@@ -56,7 +56,7 @@ class FamilyHubStrategy extends HTMLElement {
     const lists = [['To-do', 'todo.family_todo'], ['Groceries', 'todo.groceries']].filter(([, e]) => has(e));
 
     const home = [];
-    if (famCals.length) home.push({ type: 'custom:family-calendar-card', calendars: famCals, default_view: 'day', views: ['day', '3day', 'week', 'month'] });
+    if (famCals.length) home.push({ type: 'custom:family-calendar-card', calendars: famCals, default_view: 'day', views: ['day'], simple: true });
     if (lists.length) home.push({ type: 'custom:family-hub-tabs', tabs: lists.map(([label, entity]) => ({ label, card: { type: 'todo-list', entity } })) });
     // Kids' chore cards are added in the chores phase, once ChoreOps is set up.
 
@@ -123,7 +123,8 @@ class FamilyHubView extends HTMLElement {
       .top { display: flex; align-items: center; justify-content: space-between; padding: 0 40px; }
       .time { font-size: 120px; font-weight: 400; line-height: 1; letter-spacing: -2px; }
       .date { font-size: 32px; color: ${md('on-surface-variant', '--secondary-text-color')}; margin-top: 8px; }
-      .wx { text-align: right; border-radius: 28px; padding: 12px 16px; }
+      .wx { text-align: right; border-radius: 40px; padding: 20px 32px; background: ${md('surface-container-high', '--card-background-color')}; }
+      .wx:active { background: ${md('surface-container-highest', '--secondary-background-color')}; }
       .wx .t { font-size: 72px; line-height: 1; display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
       .wx .t ha-icon { --mdc-icon-size: 72px; color: ${md('primary', '--primary-color')}; }
       .scrim { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
@@ -427,6 +428,12 @@ class FamilyCalendarCard extends HTMLElement {
   _render() {
     const root = this.shadowRoot, c = this._c, cals = c.calendars;
     const visible = (this._events || []).filter(ev => ev.cals.some(i => !this._hidden.has(i)));
+    if (c.simple) { // just today's list: title only, no arrows, view buttons or chips
+      root.querySelector('.bar').innerHTML = `<div class="title">${esc(this._title())}</div>`;
+      root.querySelector('.chips').innerHTML = '';
+      root.querySelector('.body').innerHTML = this._days(visible);
+      return;
+    }
     root.querySelector('.bar').innerHTML = `
       <div class="title">${esc(this._title())}</div>
       <button class="icon" data-act="step" data-v="-1" aria-label="Previous">‹</button>
