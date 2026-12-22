@@ -20,9 +20,9 @@ HACS > ⋮ > Custom repositories > this repo, type **Dashboard**. Download, then
 strategy:
   type: custom:family-hub
   kids:
-    - person.sam
-    - person.hayley
-  family_calendar: calendar.sheriandzach   # shared fallback calendar
+    - person.kid1
+    - person.kid2
+  family_calendar: calendar.family_shared   # shared fallback calendar
   exclude:
     - person.kiosk                          # hide the kiosk login's person
 ```
