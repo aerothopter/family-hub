@@ -57,7 +57,7 @@ class FamilyHubStrategy extends HTMLElement {
 
     const home = [];
     if (famCals.length) home.push({ type: 'custom:family-calendar-card', calendars: famCals, default_view: 'day', views: ['day'], simple: true });
-    if (lists.length) home.push({ type: 'custom:family-hub-tabs', tabs: lists.map(([label, entity]) => ({ label, card: { type: 'todo-list', entity } })) });
+    if (lists.length) home.push({ type: 'custom:family-hub-tabs', tabs: lists.map(([label, entity]) => ({ label, card: { type: 'todo-list', entity, hide_create: true } })) });
     // Kids' chore cards are added in the chores phase, once ChoreOps is set up.
 
     const views = [view('home', 'Home', 'overview', home)];
@@ -66,7 +66,7 @@ class FamilyHubStrategy extends HTMLElement {
       const own = has(`calendar.${p.slug}`) ? cal(p) : shared;
       if (own) c.push({ type: 'custom:family-calendar-card', calendars: [own], default_view: 'week',
                         views: p.kid ? ['day', 'week'] : ['day', 'week', 'month'] });
-      if (!p.kid) for (const e of [`todo.${p.slug}`, 'todo.groceries']) if (has(e)) c.push({ type: 'todo-list', entity: e });
+      if (!p.kid) for (const e of [`todo.${p.slug}`, 'todo.groceries']) if (has(e)) c.push({ type: 'todo-list', entity: e, hide_create: true });
       // Hidden from HA's view tabs: with only Home visible, HA draws no tab bar. The photo bar navigates instead.
       views.push({ ...view(p.slug, p.name, 'person', c), visible: false });
     }
