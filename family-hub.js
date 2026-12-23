@@ -379,10 +379,9 @@ class FamilyCalendarCard extends HTMLElement {
       .none { font-size: 26px; color: ${md('on-surface-variant', '--secondary-text-color')}; padding: 12px 4px; }
       .ev { border-radius: 16px; margin-bottom: 12px; background: ${md('surface-container-high', '--secondary-background-color')}; overflow: hidden; }
       .ev > button { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 80px; padding: 12px 16px; text-align: left; box-sizing: border-box; }
-      .stripe { width: 8px; align-self: stretch; border-radius: 4px; flex: none; }
-      .when { font-size: 24px; min-width: 110px; color: ${md('on-surface-variant', '--secondary-text-color')}; }
+      .when { font-size: 24px; min-width: 200px; white-space: nowrap; color: ${md('on-surface-variant', '--secondary-text-color')}; }
       .what { flex: 1; font-size: 28px; font-weight: 500; }
-      .avs { display: flex; } .avs .av + .av { margin-left: -16px; }
+      .avs { display: flex; flex: none; width: 96px; } .avs .av + .av { margin-left: -16px; }
       .more { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 300ms var(--ease); }
       .ev.open .more { grid-template-rows: 1fr; }
       .more > div { overflow: hidden; }
@@ -461,20 +460,19 @@ class FamilyCalendarCard extends HTMLElement {
 
   _list(evs) {
     if (!evs.length) return '<div class="none">Nothing scheduled</div>';
-    const cals = this._c.calendars, t = d => d.toLocaleTimeString(LANG(), { hour: 'numeric', minute: '2-digit' });
+    const cals = this._c.calendars, hm = new Intl.DateTimeFormat(LANG(), { hour: 'numeric', minute: '2-digit' });
     return evs.map(ev => {
       const owners = ev.cals.map(i => cals[i]);
-      const range = ev.allDay ? 'All day' : `${t(ev.s)} – ${t(ev.e)}`;
+      const range = ev.allDay ? 'All day' : hm.formatRange(ev.s, ev.e); // "9:00 – 10:00 AM" 
       const desc = plainText(ev.description).trim();
       return `<div class="ev ${ev.k === this._open ? 'open' : ''}" data-k="${esc(ev.k)}">
         <button data-act="ev" data-v="${esc(ev.k)}" aria-expanded="${ev.k === this._open}">
-          <span class="stripe" style="background:${owners[0].color}"></span>
-          <span class="when">${ev.allDay ? 'All day' : esc(t(ev.s))}</span>
-          <span class="what">${esc(ev.summary || '(No title)')}</span>
           <span class="avs">${owners.map(o => avatar(o, 56)).join('')}</span>
+          <span class="when">${esc(range)}</span>
+          <span class="what">${esc(ev.summary || '(No title)')}</span>
         </button>
         <div class="more"><div>
-          <p>${esc(range)} · ${esc(owners.map(o => o.name).join(', '))}</p>
+          <p>${esc(owners.map(o => o.name).join(', '))}</p>
           ${ev.location ? `<p>${esc(ev.location)}</p>` : ''}
           ${desc ? `<p>${esc(desc)}</p>` : ''}
         </div></div></div>`;
