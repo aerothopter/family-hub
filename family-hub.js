@@ -139,6 +139,15 @@ class FamilyHubView extends HTMLElement {
       .scrim { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
                background: color-mix(in srgb, ${md('scrim', '--primary-text-color')} 40%, transparent); }
       .scrim[hidden] { display: none; }
+      .right { display: flex; align-items: center; gap: var(--pad); }
+      .gear { flex: none; width: 88px; height: 88px; border-radius: 44px; display: flex; align-items: center; justify-content: center; background: var(--card-bg); }
+      .gear ha-icon { --mdc-icon-size: 48px; color: var(--muted); }
+      .sheet.small { width: 720px; }
+      .sheet h2 { margin: 0 0 40px; font-size: 40px; font-weight: 500; }
+      .logout { display: flex; align-items: center; justify-content: center; gap: 16px; width: 100%; min-height: 112px; border-radius: 56px;
+                font-size: 32px; font-weight: 500; background: var(--row-bg); transition: background 200ms; }
+      .logout ha-icon { --mdc-icon-size: 40px; }
+      .logout.confirm { background: ${md('error', '--error-color')}; color: ${md('on-error', '--text-primary-color')}; }
       .sheet { position: relative; width: 960px; max-height: 1600px; overflow: auto; box-sizing: border-box; padding: 48px;
                border-radius: 28px; background: ${md('surface-container-high', '--card-background-color')}; animation: pop 300ms var(--ease); }
       @keyframes pop { from { opacity: 0; transform: scale(0.92); } }
@@ -169,7 +178,7 @@ class FamilyHubView extends HTMLElement {
       .content.person { grid-template-columns: 1fr; grid-auto-rows: minmax(0, 1fr); }
       .content > * { min-height: 0; overflow: auto; }
       .left { display: flex; align-items: center; gap: 28px; }
-      .left .av + div .time { font-size: 100px; } /* room for the photo beside 12:59 PM */
+      .left .av + div .time { font-size: 88px; } /* room for the photo and gear beside 12:59 PM */
       .nav { display: flex; align-items: center; justify-content: space-around; padding: 0 var(--pad);
              background: ${md('surface-container', '--card-background-color')}; }
       .nav button { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 24px; min-width: 140px; min-height: 140px; justify-content: center; border-radius: 28px; }
@@ -179,15 +188,30 @@ class FamilyHubView extends HTMLElement {
       .nav .home ha-icon { --mdc-icon-size: 56px; }
     </style>
     <div class="frame">
-      <div class="top"><div class="left">${me ? avatar(me, 120) : ''}<div><div class="time"></div><div class="date"></div></div></div><button class="wx" aria-label="Weather forecast"><div class="t"><ha-icon></ha-icon><span></span></div><div class="d"></div></button></div>
+      <div class="top"><div class="left">${me ? avatar(me, 120) : ''}<div><div class="time"></div><div class="date"></div></div></div><div class="right">${me && !me.kid ? '<button class="gear" aria-label="Settings"><ha-icon icon="mdi:cog"></ha-icon></button>' : ''}<button class="wx" aria-label="Weather forecast"><div class="t"><ha-icon></ha-icon><span></span></div><div class="d"></div></button></div></div>
       <div class="content ${esc(c.layout)}"></div>
       <div class="nav">
         <button data-go="home" class="${c.path === 'home' ? 'on' : ''}"><span class="home"><ha-icon icon="mdi:home"></ha-icon></span>Home</button>
         ${c.people.map(p => `<button data-go="${esc(p.slug)}" class="${c.path === p.slug ? 'on' : ''}">${avatar(p, 96)}${esc(p.name.split(' ')[0])}</button>`).join('')}
       </div>
       <div class="scrim" hidden><div class="sheet"></div></div>
+      <div class="scrim settings" hidden><div class="sheet small"><button class="close" aria-label="Close">×</button>
+        <h2>Settings</h2><button class="logout"><ha-icon icon="mdi:logout"></ha-icon><span>Log out</span></button></div></div>
     </div>`;
     root.querySelector('.wx').addEventListener('click', () => this._openWeather());
+    // Adult views only. Logging out needs the Hub password to undo, so it takes a second tap within 5 s.
+    const set = root.querySelector('.settings'), out = set.querySelector('.logout');
+    const closeSet = () => { set.hidden = true; clearTimeout(this._outTimer); out.classList.remove('confirm'); out.lastChild.textContent = 'Log out'; };
+    root.querySelector('.gear')?.addEventListener('click', () => { set.hidden = false; clearTimeout(this._setTimer); this._setTimer = setTimeout(closeSet, 60000); });
+    set.addEventListener('click', e => { if (e.target === set || e.target.closest('.close')) closeSet(); });
+    out.addEventListener('click', () => {
+      if (!out.classList.contains('confirm')) {
+        out.classList.add('confirm'); out.lastChild.textContent = 'Tap again to log out';
+        this._outTimer = setTimeout(() => { out.classList.remove('confirm'); out.lastChild.textContent = 'Log out'; }, 5000);
+        return;
+      }
+      this.dispatchEvent(new CustomEvent('hass-logout', { bubbles: true, composed: true })); // HA's own logout, as in the profile page
+    });
     root.querySelector('.scrim').addEventListener('click', e => {
       if (e.target.classList.contains('scrim') || e.target.closest('.close')) this._closeWeather();
     });
