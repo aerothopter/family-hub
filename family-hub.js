@@ -31,11 +31,11 @@ function moonPhase(date) {
 // Drawn moon: a dark disc, then the lit part as a half circle on the lit side closed by an elliptical terminator arc
 // whose width follows the exact fraction lit. Northern hemisphere: lit on the right while waxing, left while waning.
 function moonSvg({ frac, waxing }, size) {
-  const R = 45, c = 50, rx = Math.abs(1 - 2 * frac) * R;
+  const R = 44, c = 50, rx = Math.abs(1 - 2 * frac) * R;
   const side = waxing ? 1 : 0, term = (frac < 0.5) === waxing ? 0 : 1;
   const lit = frac < 0.005 ? '' : frac > 0.995 ? `<circle class="lit" cx="${c}" cy="${c}" r="${R}"/>`
     : `<path class="lit" d="M${c} ${c - R} A${R} ${R} 0 0 ${side} ${c} ${c + R} A${rx.toFixed(2)} ${R} 0 0 ${term} ${c} ${c - R}Z"/>`;
-  return `<svg class="moonpic" width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true"><circle class="dark" cx="${c}" cy="${c}" r="${R}"/>${lit}</svg>`;
+  return `<svg class="moonpic" width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true"><circle class="dark" cx="${c}" cy="${c}" r="${R}"/>${lit}<circle class="ring" cx="${c}" cy="${c}" r="${R}"/></svg>`;
 }
 const navigate = path => {
   const base = location.pathname.split('/').slice(0, 2).join('/'); // "/family-hub"
@@ -180,6 +180,7 @@ class FamilyHubView extends HTMLElement {
       .now .cond { font-size: 40px; }
       .moon { display: flex; align-items: center; gap: 24px; } .moon .cond { font-size: 32px; } .moon .facts { margin-top: 4px; }
       .moonpic .dark { fill: ${md('outline-variant', '--divider-color')}; } .moonpic .lit { fill: ${md('primary', '--primary-color')}; }
+      .moonpic .ring { fill: none; stroke-width: 7; stroke: ${md('primary', '--primary-color')}; } /* outline like the MDI moon icons */
       .facts { font-size: 28px; color: ${md('on-surface-variant', '--secondary-text-color')}; margin-top: 8px; }
       .sheet h3 { font-size: 30px; font-weight: 500; margin: 40px 0 16px; color: ${md('primary', '--primary-color')}; }
       .hours { display: flex; gap: 16px; overflow-x: auto; padding-bottom: 8px; }
