@@ -609,17 +609,11 @@ class FamilyChoreCard extends HTMLElement {
     const c = this._c, d = this._d, icon = esc(d?.icon || 'mdi:star');
     const p = { name: c.name, picture: c.picture, color: c.color };
     const pct = d?.goal ? Math.min(100, Math.round(d.points / d.goal.cost * 100)) : 0;
-    // Piggy bank that fills from the bottom by the share of the goal reached (no numbers, per Zach).
-    const shift = 90 * (1 - (this._pct ?? 0) / 100);
-    const pig = d?.goal ? `<svg class="pig" viewBox="0 0 120 90" role="img" aria-label="${pct}% of ${esc(d.goal.name)}">
-        <defs><clipPath id="pigshape"><ellipse cx="64" cy="50" rx="42" ry="27"/><circle cx="28" cy="42" r="19"/>
-          <rect x="4" y="37" width="16" height="15" rx="5"/><path d="M22 28 L30 9 L40 26 Z"/>
-          <rect x="36" y="64" width="11" height="20" rx="3"/><rect x="80" y="64" width="11" height="20" rx="3"/></clipPath></defs>
-        <path class="tail" d="M105 46 q12 -6 8 -14 q-4 -5 -8 2"/>
-        <g clip-path="url(#pigshape)"><rect class="bg" width="120" height="90"/>
-          <rect class="fill" width="120" height="90" style="transform:translateY(${shift}px)"/></g>
-        <circle class="mark" cx="25" cy="37" r="2.6"/><rect class="mark" x="56" y="26" width="18" height="4" rx="2"/>
-      </svg>` : '';
+    // Piggy bank: MDI's filled pig over its outline, revealed from the bottom by the share of the goal (no numbers, per Zach).
+    // The pig spans y 2..21 of the icon's 24-unit box, so the reveal maps 0..100% onto that band.
+    const inset = p => `inset(${((2 + 19 * (1 - p / 100)) / 24 * 100).toFixed(1)}% 0 0 0)`;
+    const pig = d?.goal ? `<span class="pig" role="img" aria-label="${pct}% of ${esc(d.goal.name)}"><ha-icon icon="mdi:piggy-bank-outline"></ha-icon>
+        <ha-icon class="fill" icon="mdi:piggy-bank" style="clip-path:${inset(this._pct ?? 0)}"></ha-icon></span>` : '';
     const body = !d ? `<div class="empty">Add ${esc(c.name)} as a user in ChoreOps to see chores here.</div>`
       : !d.chores.length ? `<div class="empty">No chores today 🎉</div>`
       : d.chores.map((ch, i) => `<div class="row ${ch.done ? 'done' : ''}">
@@ -634,11 +628,9 @@ class FamilyChoreCard extends HTMLElement {
       .stars ha-icon { --mdc-icon-size: 40px; }
       .head .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .head .goalpic { height: 80px; width: 120px; flex: none; object-fit: cover; border-radius: 16px; }
-      .pig { width: 96px; height: 72px; flex: none; }
-      .pig .bg { fill: ${md('outline-variant', '--divider-color')}; }
-      .pig .fill { fill: ${md('tertiary', '--accent-color')}; transition: transform 2500ms var(--ease); }
-      .pig .tail { fill: none; stroke-width: 4; stroke-linecap: round; stroke: ${md('outline-variant', '--divider-color')}; }
-      .pig .mark { fill: ${md('on-surface-variant', '--secondary-text-color')}; }
+      .pig { position: relative; flex: none; width: 80px; height: 80px; --mdc-icon-size: 80px; }
+      .pig ha-icon { position: absolute; inset: 0; display: block; color: var(--muted); }
+      .pig .fill { color: ${md('tertiary', '--accent-color')}; transition: clip-path 2500ms var(--ease); }
       ha-card { display: block; container-type: inline-size; }
       .row { position: relative; display: flex; align-items: center; gap: 16px; min-height: 104px; padding: 8px 8px 8px 20px; box-sizing: border-box;
              margin-bottom: var(--row-gap); border-radius: 20px; font-size: 26px; font-weight: 500; background: var(--row-bg); }
@@ -662,7 +654,7 @@ class FamilyChoreCard extends HTMLElement {
       @keyframes up { to { transform: translateY(-90px); opacity: 0; } }
       @container (max-width: 560px) { /* half-width Overview card: shrink the header so it stays on one line */
         .head { gap: 12px; font-size: 28px; } .head .av { width: 56px !important; height: 56px !important; font-size: 22px !important; }
-        .head .goalpic { width: 88px; height: 64px; border-radius: 14px; } .pig { width: 76px; height: 57px; }
+        .head .goalpic { width: 88px; height: 64px; border-radius: 14px; } .pig { width: 64px; height: 64px; --mdc-icon-size: 64px; }
         .stars { font-size: 30px; gap: 4px; } .stars ha-icon { --mdc-icon-size: 32px; }
         .row { gap: 12px; padding-left: 16px; } .row > ha-icon { --mdc-icon-size: 40px; } .row button { min-width: 120px; } }
       @media (prefers-reduced-motion: reduce) { .party, .burst, .plus { animation: none; } }
@@ -672,7 +664,7 @@ class FamilyChoreCard extends HTMLElement {
     </ha-card>`;
     // Re-render starts the pig at its old level, then it fills slowly to the new one.
     const fill = this.shadowRoot.querySelector('.pig .fill');
-    if (fill) requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.transform = `translateY(${90 * (1 - pct / 100)}px)`; }));
+    if (fill) requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.clipPath = inset(pct); }));
     this._pct = pct;
   }
   _done(i, btn) {
