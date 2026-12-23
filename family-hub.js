@@ -144,9 +144,10 @@ class FamilyHubView extends HTMLElement {
       .gear ha-icon { --mdc-icon-size: 48px; color: var(--muted); }
       .sheet.small { width: 720px; }
       .sheet h2 { margin: 0 0 40px; font-size: 40px; font-weight: 500; }
-      .logout { display: flex; align-items: center; justify-content: center; gap: 16px; width: 100%; min-height: 112px; border-radius: 56px;
+      .actions { display: flex; gap: var(--row-gap); }
+      .logout, .refresh { flex: 1; display: flex; align-items: center; justify-content: center; gap: 16px; min-height: 112px; border-radius: 56px;
                 font-size: 32px; font-weight: 500; background: var(--row-bg); transition: background 200ms; }
-      .logout ha-icon { --mdc-icon-size: 40px; }
+      .logout ha-icon, .refresh ha-icon { --mdc-icon-size: 40px; }
       .logout.confirm { background: ${md('error', '--error-color')}; color: ${md('on-error', '--text-primary-color')}; }
       .sheet { position: relative; width: 960px; max-height: 1600px; overflow: auto; box-sizing: border-box; padding: 48px;
                border-radius: 28px; background: ${md('surface-container-high', '--card-background-color')}; animation: pop 300ms var(--ease); }
@@ -196,7 +197,8 @@ class FamilyHubView extends HTMLElement {
       </div>
       <div class="scrim" hidden><div class="sheet"></div></div>
       <div class="scrim settings" hidden><div class="sheet small"><button class="close" aria-label="Close">×</button>
-        <h2>Settings</h2><button class="logout"><ha-icon icon="mdi:logout"></ha-icon><span>Log out</span></button></div></div>
+        <h2>Settings</h2><div class="actions"><button class="refresh"><ha-icon icon="mdi:refresh"></ha-icon><span>Refresh</span></button>
+        <button class="logout"><ha-icon icon="mdi:logout"></ha-icon><span>Log out</span></button></div></div></div>
     </div>`;
     root.querySelector('.wx').addEventListener('click', () => this._openWeather());
     // Adult views only. Logging out needs the Hub password to undo, so it takes a second tap within 5 s.
@@ -204,9 +206,17 @@ class FamilyHubView extends HTMLElement {
     const closeSet = () => { set.hidden = true; clearTimeout(this._outTimer); out.classList.remove('confirm'); out.lastChild.textContent = 'Log out'; };
     root.querySelector('.gear')?.addEventListener('click', () => { set.hidden = false; clearTimeout(this._setTimer); this._setTimer = setTimeout(closeSet, 60000); });
     set.addEventListener('click', e => { if (e.target === set || e.target.closest('.close')) closeSet(); });
+    // Refresh: ask HA to re-poll the calendars now (Google otherwise polls every 15 min), then reload the page,
+    // which also loads a new family-hub.js after a HACS update. update_entity is not admin-only, so the Hub user may call it.
+    set.querySelector('.refresh').addEventListener('click', e => {
+      e.currentTarget.lastChild.textContent = 'Refreshing…';
+      const cals = Object.keys(this._hass.states).filter(id => id.startsWith('calendar.'));
+      const ask = cals.length ? this._hass.callService('homeassistant', 'update_entity', { entity_id: cals }) : Promise.resolve();
+      Promise.race([ask.catch(() => {}), new Promise(ok => setTimeout(ok, 10000))]).then(() => location.reload());
+    });
     out.addEventListener('click', () => {
       if (!out.classList.contains('confirm')) {
-        out.classList.add('confirm'); out.lastChild.textContent = 'Tap again to log out';
+        out.classList.add('confirm'); out.lastChild.textContent = 'Confirm log out';
         this._outTimer = setTimeout(() => { out.classList.remove('confirm'); out.lastChild.textContent = 'Log out'; }, 5000);
         return;
       }
