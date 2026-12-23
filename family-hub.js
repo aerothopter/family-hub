@@ -58,8 +58,8 @@ class FamilyHubStrategy extends HTMLElement {
     const home = [];
     if (famCals.length) home.push({ type: 'custom:family-calendar-card', calendars: famCals, default_view: 'day', views: ['day'], simple: true });
     if (lists.length) home.push({ type: 'custom:family-hub-tabs', tabs: lists.map(([label, entity]) => ({ label, card: { type: 'todo-list', entity, hide_create: true } })) });
-    const chores = (p, goal_height) => ({ type: 'custom:family-chore-card', name: p.name, slug: p.slug, picture: p.picture, color: p.color, goal_height });
-    for (const p of people) if (p.kid) home.push(chores(p, 200));
+    const chores = p => ({ type: 'custom:family-chore-card', name: p.name, slug: p.slug, picture: p.picture, color: p.color });
+    for (const p of people) if (p.kid) home.push(chores(p));
 
     const views = [view('home', 'Home', 'overview', home)];
     for (const p of people) {
@@ -67,7 +67,7 @@ class FamilyHubStrategy extends HTMLElement {
       const own = has(`calendar.${p.slug}`) ? cal(p) : shared;
       if (own) c.push({ type: 'custom:family-calendar-card', calendars: [own], default_view: 'week',
                         views: p.kid ? ['day', 'week'] : ['day', 'week', 'month'] });
-      if (p.kid) c.push(chores(p, 320));
+      if (p.kid) c.push(chores(p));
       if (!p.kid) for (const e of [`todo.${p.slug}`, 'todo.groceries']) if (has(e)) c.push({ type: 'todo-list', entity: e, hide_create: true });
       // Hidden from HA's view tabs: with only Home visible, HA draws no tab bar. The photo bar navigates instead.
       views.push({ ...view(p.slug, p.name, 'person', c), visible: false });
@@ -156,7 +156,7 @@ class FamilyHubView extends HTMLElement {
       .drow .hl { text-align: right; }
       .wx .d { white-space: nowrap; font-size: 28px; color: ${md('on-surface-variant', '--secondary-text-color')}; margin-top: 8px; }
       .content { display: grid; gap: 24px; padding: 0 24px; min-height: 0; overflow: hidden; }
-      .content.overview { grid-template: "a b" 1fr "c d" 1fr / 58fr 42fr; }
+      .content.overview { grid-template: "a a b" 1fr "c d d" 1fr / 50fr 8fr 42fr; } /* lists 58/42, kids' chores 50/50 */
       .content.overview > :nth-child(1) { grid-area: a; } .content.overview > :nth-child(2) { grid-area: b; }
       .content.overview > :nth-child(3) { grid-area: c; } .content.overview > :nth-child(4) { grid-area: d; }
       .content.person:has(> family-chore-card) { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
@@ -521,7 +521,7 @@ function choreData(states, names) {
 }
 
 class FamilyChoreCard extends HTMLElement {
-  setConfig(c) { this._c = { goal_height: 200, ...c }; }
+  setConfig(c) { this._c = c; }
   getCardSize() { return 8; }
   set hass(h) {
     this._hass = h;
@@ -539,18 +539,23 @@ class FamilyChoreCard extends HTMLElement {
     const c = this._c, d = this._d, icon = esc(d?.icon || 'mdi:star');
     const p = { name: c.name, picture: c.picture, color: c.color };
     const pct = d?.goal ? Math.min(100, Math.round(d.points / d.goal.cost * 100)) : 0;
-    const goal = `<div class="goal">
-        <img src="/local/goals/${esc(c.slug)}.jpg" style="height:${c.goal_height}px" alt="" onerror="this.remove()">${d?.goal ? `
-        <div class="gname"><span>${esc(d.goal.name)}</span><span>${pct >= 100 ? 'Goal reached!' : `${d.points} / ${d.goal.cost} ${esc(d.unit)}`}</span></div>
-        <div class="meter" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><div style="width:${this._pct ?? 0}%"></div></div>` : ''}
-      </div>`;
+    // Piggy bank that fills from the bottom by the share of the goal reached (no numbers, per Zach).
+    const shift = 90 * (1 - (this._pct ?? 0) / 100);
+    const pig = d?.goal ? `<svg class="pig" viewBox="0 0 120 90" role="img" aria-label="${pct}% of ${esc(d.goal.name)}">
+        <defs><clipPath id="pigshape"><ellipse cx="64" cy="50" rx="42" ry="27"/><circle cx="28" cy="42" r="19"/>
+          <rect x="4" y="37" width="16" height="15" rx="5"/><path d="M22 28 L30 9 L40 26 Z"/>
+          <rect x="36" y="64" width="11" height="20" rx="3"/><rect x="80" y="64" width="11" height="20" rx="3"/></clipPath></defs>
+        <path class="tail" d="M105 46 q12 -6 8 -14 q-4 -5 -8 2"/>
+        <g clip-path="url(#pigshape)"><rect class="empty" width="120" height="90"/>
+          <rect class="fill" width="120" height="90" style="transform:translateY(${shift}px)"/></g>
+        <circle class="mark" cx="25" cy="37" r="2.6"/><rect class="mark" x="56" y="26" width="18" height="4" rx="2"/>
+      </svg>` : '';
     const body = !d ? `<div class="empty">Add ${esc(c.name)} as a user in ChoreOps to see chores here.</div>`
       : !d.chores.length ? `<div class="empty">No chores today 🎉</div>`
       : d.chores.map((ch, i) => `<div class="row ${ch.done ? 'done' : ''}">
           <ha-icon icon="${esc(ch.icon)}"></ha-icon><span class="n">${esc(ch.name)}</span>
           <span class="pts">+${ch.points} <ha-icon icon="${icon}"></ha-icon></span>
-          ${ch.done ? '<span class="ok"><ha-icon icon="mdi:check-bold"></ha-icon></span>'
-            : `<button data-i="${i}" ${ch.button ? '' : 'disabled'}>${ch.button ? 'Done' : 'Waiting'}</button>`}
+          ${ch.button && !ch.done ? `<button data-i="${i}">Done</button>` : ''}
         </div>`).join('');
     this.shadowRoot.innerHTML = `<style>${BASE_CSS}
       ha-card { height: 100%; box-sizing: border-box; overflow: auto; border-radius: 28px; padding: 24px;
@@ -558,21 +563,22 @@ class FamilyChoreCard extends HTMLElement {
       .head { display: flex; align-items: center; gap: 20px; font-size: 36px; font-weight: 500; margin-bottom: 16px; }
       .stars { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 40px; color: ${md('tertiary', '--accent-color')}; }
       .stars ha-icon { --mdc-icon-size: 44px; }
-      .goal { margin-bottom: 16px; }
-      .goal img { display: block; width: 100%; object-fit: cover; border-radius: 20px; margin-bottom: 12px; }
-      .gname { display: flex; justify-content: space-between; font-size: 26px; margin-bottom: 8px; color: ${md('on-surface-variant', '--secondary-text-color')}; }
-      .meter { height: 24px; border-radius: 12px; overflow: hidden; background: ${md('surface-container-highest', '--secondary-background-color')}; }
-      .meter div { height: 100%; border-radius: 12px; background: ${md('tertiary', '--accent-color')}; transition: width 2500ms var(--ease); }
+      .head .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .head img { height: 88px; width: 132px; flex: none; object-fit: cover; border-radius: 14px; }
+      .pig { width: 104px; height: 78px; flex: none; }
+      .pig .empty { fill: ${md('surface-container-highest', '--secondary-background-color')}; }
+      .pig .fill { fill: ${md('tertiary', '--accent-color')}; transition: transform 2500ms var(--ease); }
+      .pig .tail { fill: none; stroke-width: 4; stroke-linecap: round; stroke: ${md('surface-container-highest', '--secondary-background-color')}; }
+      .pig .mark { fill: ${md('on-surface-variant', '--secondary-text-color')}; }
+      ha-card { display: block; container-type: inline-size; }
       .row { position: relative; display: flex; align-items: center; gap: 20px; min-height: 104px; padding: 0 16px; margin-top: 12px;
              border-radius: 16px; font-size: 30px; background: ${md('surface-container-high', '--secondary-background-color')}; }
-      .row > ha-icon { --mdc-icon-size: 48px; color: ${md('primary', '--primary-color')}; }
-      .row .n { flex: 1; }
+      .row > ha-icon { flex: none; --mdc-icon-size: 48px; color: ${md('primary', '--primary-color')}; }
+      .row .n { flex: 1; min-width: 0; }
       .pts { display: flex; align-items: center; gap: 4px; font-size: 26px; color: ${md('on-surface-variant', '--secondary-text-color')}; }
       .pts ha-icon { --mdc-icon-size: 28px; color: ${md('tertiary', '--accent-color')}; }
       .row button { min-width: 168px; min-height: 88px; border-radius: 44px; font-size: 30px; font-weight: 500;
                     background: ${md('primary', '--primary-color')}; color: ${md('on-primary', '--text-primary-color')}; }
-      .row button:disabled { background: ${md('surface-container-highest', '--disabled-color')}; color: ${md('on-surface-variant', '--secondary-text-color')}; }
-      .row .ok { min-width: 168px; text-align: center; color: ${md('primary', '--primary-color')}; } .ok ha-icon { --mdc-icon-size: 48px; }
       .row.done { opacity: 0.55; } .row.done .n { text-decoration: line-through; }
       .empty { font-size: 28px; padding: 32px 8px; color: ${md('on-surface-variant', '--secondary-text-color')}; }
       .party { animation: bounce 600ms var(--ease); z-index: 1; }
@@ -584,14 +590,19 @@ class FamilyChoreCard extends HTMLElement {
               color: ${md('tertiary', '--accent-color')}; animation: up 1500ms var(--ease) forwards; }
       .plus ha-icon { --mdc-icon-size: 44px; }
       @keyframes up { to { transform: translateY(-90px); opacity: 0; } }
+      @container (max-width: 560px) { /* half-width Overview card: shrink the header so it stays on one line */
+        .head { gap: 12px; font-size: 30px; } .head .av { width: 56px !important; height: 56px !important; font-size: 22px !important; }
+        .head img { width: 88px; height: 66px; } .pig { width: 76px; height: 57px; }
+        .stars { font-size: 32px; gap: 4px; } .stars ha-icon { --mdc-icon-size: 34px; }
+        .row { gap: 14px; font-size: 28px; } .row button { min-width: 132px; } }
       @media (prefers-reduced-motion: reduce) { .party, .burst, .plus { animation: none; } }
     </style><ha-card>
-      <div class="head">${avatar(p, 72)}${esc(c.name)}<span class="stars" aria-label="${esc(d?.unit || '')}"><ha-icon icon="${icon}"></ha-icon>${d ? d.points : '–'}</span></div>
-      ${goal}${body}
+      <div class="head">${avatar(p, 72)}<span class="n">${esc(c.name)}</span><img src="/local/goals/${esc(c.slug)}.jpg" alt="" onerror="this.remove()">${pig}<span class="stars" aria-label="${esc(d?.unit || '')}"><ha-icon icon="${icon}"></ha-icon>${d ? d.points : '–'}</span></div>
+      ${body}
     </ha-card>`;
-    // Re-render starts the meter at its old width, then it fills slowly to the new one.
-    const bar = this.shadowRoot.querySelector('.meter div');
-    if (bar) requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.width = `${pct}%`; }));
+    // Re-render starts the pig at its old level, then it fills slowly to the new one.
+    const fill = this.shadowRoot.querySelector('.pig .fill');
+    if (fill) requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.transform = `translateY(${90 * (1 - pct / 100)}px)`; }));
     this._pct = pct;
   }
   _done(i, btn) {
