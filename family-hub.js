@@ -86,7 +86,7 @@ class FamilyHubStrategy extends HTMLElement {
     const chores = p => ({ type: 'custom:family-chore-card', name: p.name, slug: p.slug, picture: p.picture, color: p.color });
     for (const p of people) if (p.kid) home.push(chores(p));
 
-    const views = [view('home', 'Home', 'overview', home)];
+    const views = [view('home', 'Family', 'overview', home)];
     for (const p of people) {
       const c = [];
       const own = has(`calendar.${p.slug}`) ? cal(p) : shared;
@@ -215,7 +215,7 @@ class FamilyHubView extends HTMLElement {
       <div class="top"><div class="left">${me ? avatar(me, 120) : ''}<div><div class="time"></div><div class="date"></div></div></div><div class="right">${me && !me.kid ? '<button class="gear" aria-label="Settings"><ha-icon icon="mdi:cog"></ha-icon></button>' : ''}<button class="wx" aria-label="Weather forecast"><div class="t"><ha-icon></ha-icon><span></span></div><div class="d"></div></button></div></div>
       <div class="content ${esc(c.layout)}"></div>
       <div class="nav">
-        <button data-go="home" class="${c.path === 'home' ? 'on' : ''}"><span class="home"><ha-icon icon="mdi:home"></ha-icon></span>Home</button>
+        <button data-go="home" class="${c.path === 'home' ? 'on' : ''}"><span class="home"><ha-icon icon="mdi:account-group"></ha-icon></span>Family</button>
         ${c.people.map(p => `<button data-go="${esc(p.slug)}" class="${c.path === p.slug ? 'on' : ''}">${avatar(p, 96)}${esc(p.name.split(' ')[0])}</button>`).join('')}
       </div>
       <div class="scrim" hidden><div class="sheet"></div></div>
