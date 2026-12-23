@@ -19,14 +19,23 @@ const WX_ICON = { 'clear-night': 'weather-night', cloudy: 'weather-cloudy', exce
 const wxIcon = c => `mdi:${WX_ICON[c] || 'weather-cloudy'}`;
 // Moon phase from the date alone (no Moon integration needed): days since a known new moon, modulo the synodic month.
 const SYNODIC = 29.530588853, NEW_MOON = Date.UTC(2000, 0, 6, 18, 14);
-const MOON = [['New moon', 'new'], ['Waxing crescent', 'waxing-crescent'], ['First quarter', 'first-quarter'], ['Waxing gibbous', 'waxing-gibbous'],
-              ['Full moon', 'full'], ['Waning gibbous', 'waning-gibbous'], ['Last quarter', 'last-quarter'], ['Waning crescent', 'waning-crescent']];
+const MOON = ['New moon', 'Waxing crescent', 'First quarter', 'Waxing gibbous', 'Full moon', 'Waning gibbous', 'Last quarter', 'Waning crescent'];
 function moonPhase(date) {
   const age = (((date - NEW_MOON) / 864e5) % SYNODIC + SYNODIC) % SYNODIC;
-  const [name, icon] = MOON[Math.round(age / SYNODIC * 8) % 8];
+  const name = MOON[Math.round(age / SYNODIC * 8) % 8];
   const toFull = (SYNODIC / 2 - age + SYNODIC) % SYNODIC, toNew = SYNODIC - age;
-  return { name, icon: `mdi:moon-${icon}`, lit: Math.round((1 - Math.cos(2 * Math.PI * age / SYNODIC)) / 2 * 100),
+  const frac = (1 - Math.cos(2 * Math.PI * age / SYNODIC)) / 2;
+  return { name, frac, waxing: age < SYNODIC / 2, lit: Math.round(frac * 100),
            next: toFull < toNew ? ['Full moon', Math.round(toFull)] : ['New moon', Math.round(toNew)] };
+}
+// Drawn moon: a dark disc, then the lit part as a half circle on the lit side closed by an elliptical terminator arc
+// whose width follows the exact fraction lit. Northern hemisphere: lit on the right while waxing, left while waning.
+function moonSvg({ frac, waxing }, size) {
+  const R = 45, c = 50, rx = Math.abs(1 - 2 * frac) * R;
+  const side = waxing ? 1 : 0, term = (frac < 0.5) === waxing ? 0 : 1;
+  const lit = frac < 0.005 ? '' : frac > 0.995 ? `<circle class="lit" cx="${c}" cy="${c}" r="${R}"/>`
+    : `<path class="lit" d="M${c} ${c - R} A${R} ${R} 0 0 ${side} ${c} ${c + R} A${rx.toFixed(2)} ${R} 0 0 ${term} ${c} ${c - R}Z"/>`;
+  return `<svg class="moonpic" width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true"><circle class="dark" cx="${c}" cy="${c}" r="${R}"/>${lit}</svg>`;
 }
 const navigate = path => {
   const base = location.pathname.split('/').slice(0, 2).join('/'); // "/family-hub"
@@ -170,7 +179,7 @@ class FamilyHubView extends HTMLElement {
       .now .big { font-size: 128px; line-height: 1; }
       .now .cond { font-size: 40px; }
       .moon { display: flex; align-items: center; gap: 24px; } .moon .cond { font-size: 32px; } .moon .facts { margin-top: 4px; }
-      .moon ha-icon { --mdc-icon-size: 88px; color: ${md('primary', '--primary-color')}; }
+      .moonpic .dark { fill: ${md('outline-variant', '--divider-color')}; } .moonpic .lit { fill: ${md('primary', '--primary-color')}; }
       .facts { font-size: 28px; color: ${md('on-surface-variant', '--secondary-text-color')}; margin-top: 8px; }
       .sheet h3 { font-size: 30px; font-weight: 500; margin: 40px 0 16px; color: ${md('primary', '--primary-color')}; }
       .hours { display: flex; gap: 16px; overflow-x: auto; padding-bottom: 8px; }
@@ -315,7 +324,7 @@ class FamilyHubView extends HTMLElement {
       ${facts ? `<div class="facts">${esc(facts)}</div>` : ''}
       ${hours ? `<h3>Next 12 hours</h3><div class="hours">${hours}</div>` : ''}
       ${days ? `<h3>7 days</h3>${days}` : ''}
-      <h3>Moon</h3><div class="moon"><ha-icon icon="${moon.icon}"></ha-icon><div><div class="cond">${moon.name}</div>
+      <h3>Moon</h3><div class="moon">${moonSvg(moon, 96)}<div><div class="cond">${moon.name}</div>
         <div class="facts">${moon.lit}% lit · ${moon.next[0] === moon.name ? 'Peaks' : moon.next[0]} ${moon.next[1] === 0 ? 'today' : moon.next[1] === 1 ? 'tomorrow' : `in ${moon.next[1]} days`}</div></div></div>`;
   }
 }
@@ -694,4 +703,4 @@ if (typeof customElements !== 'undefined') {
   customElements.define('family-calendar-card', FamilyCalendarCard);
   customElements.define('family-chore-card', FamilyChoreCard);
 }
-if (typeof module !== 'undefined') module.exports = { FamilyHubStrategy, viewRange, mergeEvents, eventsOn, choreData, moonPhase };
+if (typeof module !== 'undefined') module.exports = { FamilyHubStrategy, viewRange, mergeEvents, eventsOn, choreData, moonPhase, moonSvg };
