@@ -24,7 +24,11 @@ const navigate = path => {
 };
 
 const BASE_CSS = `
-  :host { --ease: cubic-bezier(0.2, 0, 0, 1); font-family: var(--md-ref-typeface-plain, var(--ha-font-family-body, inherit)); }
+  /* One spacing and type scale for every card: 24 px card padding and gaps, 12 px between rows, 28/20 px corners. */
+  :host { --ease: cubic-bezier(0.2, 0, 0, 1); --pad: 24px; --row-gap: 12px;
+          --card-bg: ${md('surface-container-high', '--card-background-color')};
+          --row-bg: ${md('surface-container-lowest', '--primary-background-color')};
+          --muted: ${md('on-surface-variant', '--secondary-text-color')}; font-family: var(--md-ref-typeface-plain, var(--ha-font-family-body, inherit)); }
   .av { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; object-fit: cover;
         box-sizing: border-box; color: ${md('on-primary', '--text-primary-color')}; flex: none; }
   button { font: inherit; color: inherit; border: none; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -57,7 +61,8 @@ class FamilyHubStrategy extends HTMLElement {
 
     const home = [];
     if (famCals.length) home.push({ type: 'custom:family-calendar-card', calendars: famCals, default_view: 'day', views: ['day'], simple: true });
-    if (lists.length) home.push({ type: 'custom:family-hub-tabs', tabs: lists.map(([label, entity]) => ({ label, card: { type: 'todo-list', entity, hide_create: true } })) });
+    const tabs = ls => ({ type: 'custom:family-hub-tabs', tabs: ls.map(([label, entity]) => ({ label, card: { type: 'todo-list', entity, hide_create: true } })) });
+    if (lists.length) home.push(tabs(lists));
     const chores = p => ({ type: 'custom:family-chore-card', name: p.name, slug: p.slug, picture: p.picture, color: p.color });
     for (const p of people) if (p.kid) home.push(chores(p));
 
@@ -68,7 +73,8 @@ class FamilyHubStrategy extends HTMLElement {
       if (own) c.push({ type: 'custom:family-calendar-card', calendars: [own], default_view: 'week',
                         views: p.kid ? ['day', 'week'] : ['day', 'week', 'month'] });
       if (p.kid) c.push(chores(p));
-      if (!p.kid) for (const e of [`todo.${p.slug}`, 'todo.groceries']) if (has(e)) c.push({ type: 'todo-list', entity: e, hide_create: true });
+      const mine = [['To-do', `todo.${p.slug}`], ['Groceries', 'todo.groceries']].filter(([, e]) => has(e));
+      if (!p.kid && mine.length) c.push(tabs(mine));
       // Hidden from HA's view tabs: with only Home visible, HA draws no tab bar. The photo bar navigates instead.
       views.push({ ...view(p.slug, p.name, 'person', c), visible: false });
     }
@@ -121,12 +127,12 @@ class FamilyHubView extends HTMLElement {
     const c = this._c, root = this.attachShadow({ mode: 'open' });
     const me = c.layout === 'person' && c.people.find(x => x.slug === c.path);
     root.innerHTML = `<style>${BASE_CSS}
-      .frame { display: grid; grid-template-rows: 200px 1fr 180px; height: 100vh; box-sizing: border-box;
+      .frame { display: grid; grid-template-rows: auto 1fr 168px; height: 100vh; box-sizing: border-box;
                background: ${md('surface', '--primary-background-color')}; color: ${md('on-surface', '--primary-text-color')}; }
-      .top { display: flex; align-items: center; justify-content: space-between; padding: 0 40px; }
+      .top { display: flex; align-items: center; justify-content: space-between; padding: var(--pad) var(--pad) 0 calc(var(--pad) + 8px); }
       .time { font-size: 120px; font-weight: 400; line-height: 1; letter-spacing: -2px; white-space: nowrap; }
       .date { font-size: 32px; color: ${md('on-surface-variant', '--secondary-text-color')}; margin-top: 8px; }
-      .wx { text-align: right; border-radius: 40px; padding: 20px 32px; background: ${md('surface-container-high', '--card-background-color')}; }
+      .wx { text-align: right; border-radius: 28px; padding: 20px 32px; background: var(--card-bg); }
       .wx:active { background: ${md('surface-container-highest', '--secondary-background-color')}; }
       .wx .t { font-size: 72px; line-height: 1; display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
       .wx .t ha-icon { --mdc-icon-size: 72px; color: ${md('primary', '--primary-color')}; }
@@ -155,16 +161,16 @@ class FamilyHubView extends HTMLElement {
       .drow .c { color: ${md('on-surface-variant', '--secondary-text-color')}; }
       .drow .hl { text-align: right; }
       .wx .d { white-space: nowrap; font-size: 28px; color: ${md('on-surface-variant', '--secondary-text-color')}; margin-top: 8px; }
-      .content { display: grid; gap: 24px; padding: 0 24px; min-height: 0; overflow: hidden; }
-      .content.overview { grid-template: "a a b" 1fr "c d d" 1fr / 50fr 8fr 42fr; } /* lists 58/42, kids' chores 50/50 */
+      .content { display: grid; gap: var(--pad); padding: var(--pad); min-height: 0; overflow: hidden; }
+      /* Top row 58/42 (calendar, lists); bottom row two equal kids' cards: column 1 = columns 2 + 3 + gap. */
+      .content.overview { grid-template: "a a b" 1fr "c d d" 1fr / calc((100% - var(--pad)) / 2) 1fr calc((100% - var(--pad)) * 0.42); }
       .content.overview > :nth-child(1) { grid-area: a; } .content.overview > :nth-child(2) { grid-area: b; }
       .content.overview > :nth-child(3) { grid-area: c; } .content.overview > :nth-child(4) { grid-area: d; }
-      .content.person:has(> family-chore-card) { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
-      .content.person { grid-template-columns: 1fr; grid-auto-rows: minmax(0, auto); grid-template-rows: minmax(0, 1fr); align-content: start; }
+      .content.person { grid-template-columns: 1fr; grid-auto-rows: minmax(0, 1fr); }
       .content > * { min-height: 0; overflow: auto; }
       .left { display: flex; align-items: center; gap: 28px; }
       .left .av + div .time { font-size: 100px; } /* room for the photo beside 12:59 PM */
-      .nav { display: flex; align-items: center; justify-content: space-around; padding: 0 24px;
+      .nav { display: flex; align-items: center; justify-content: space-around; padding: 0 var(--pad);
              background: ${md('surface-container', '--card-background-color')}; }
       .nav button { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 24px; min-width: 140px; min-height: 140px; justify-content: center; border-radius: 28px; }
       .nav button.on { background: ${md('secondary-container', '--secondary-background-color')}; }
@@ -270,13 +276,15 @@ class FamilyHubTabs extends HTMLElement {
     this._built = true;
     const root = this.attachShadow({ mode: 'open' });
     root.innerHTML = `<style>${BASE_CSS}
-      ha-card { height: 100%; display: flex; flex-direction: column; overflow: hidden; border-radius: 28px;
-                background: ${md('surface-container', '--card-background-color')}; }
-      .tabs { display: flex; gap: 12px; padding: 20px 20px 8px; }
-      .tabs button { flex: 1; min-height: 72px; border-radius: 36px; font-size: 28px; font-weight: 500;
-                     background: ${md('surface-container-high', '--secondary-background-color')}; }
+      ha-card { height: 100%; display: flex; flex-direction: column; overflow: hidden; border-radius: 28px; background: var(--card-bg); }
+      .tabs { display: flex; gap: var(--row-gap); padding: var(--pad) var(--pad) 16px; }
+      .tabs button { flex: 1; min-height: 72px; border-radius: 36px; font-size: 28px; font-weight: 500; background: var(--row-bg); }
       .tabs button.on { background: ${md('secondary-container', '--primary-color')}; color: ${md('on-secondary-container', '--text-primary-color')}; }
-      .body { flex: 1; overflow: auto; } .body > * { display: none; } .body > .on { display: block; }
+      .body { flex: 1; overflow: auto; padding: 0 var(--pad) var(--pad); }
+      .body > * { display: none; } .body > .on { display: block; }
+      /* HA's to-do card is sized for phones: blend it into our card, and zoom it to touch size (text ~25 px, rows ~84 px). */
+      .body > * { zoom: 1.75; border-radius: 11px; overflow: hidden; --ha-card-background: var(--row-bg); --card-background-color: var(--row-bg);
+                  --ha-card-border-width: 0; --ha-card-box-shadow: none; --ha-card-border-radius: 11px; }
     </style><ha-card><div class="tabs">${this._c.tabs.map((t, i) => `<button data-i="${i}">${esc(t.label)}</button>`).join('')}</div><div class="body"></div></ha-card>`;
     root.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { this._i = +b.dataset.i; this._show(); } });
     const helpers = await window.loadCardHelpers();
@@ -362,30 +370,31 @@ class FamilyCalendarCard extends HTMLElement {
     const root = this.attachShadow({ mode: 'open' });
     root.innerHTML = `<style>${BASE_CSS}
       ha-card { height: 100%; display: flex; flex-direction: column; overflow: hidden; border-radius: 28px;
-                background: ${md('surface-container', '--card-background-color')}; color: ${md('on-surface', '--primary-text-color')}; }
-      .bar { display: flex; align-items: center; gap: 12px; padding: 20px 20px 8px; flex-wrap: wrap; }
+                background: var(--card-bg); color: ${md('on-surface', '--primary-text-color')}; }
+      .bar { display: flex; align-items: center; gap: var(--row-gap); min-height: 72px; padding: var(--pad) var(--pad) 16px; flex-wrap: wrap; } /* same height as the tabs */
       .title { flex: 1; font-size: 32px; font-weight: 500; min-width: 200px; }
       .seg { display: flex; border-radius: 36px; overflow: hidden; border: 1px solid ${md('outline', '--divider-color')}; }
       .seg button { min-height: 64px; min-width: 96px; padding: 0 16px; font-size: 24px; }
       .seg button.on { background: ${md('secondary-container', '--primary-color')}; color: ${md('on-secondary-container', '--text-primary-color')}; }
-      .icon { min-width: 64px; min-height: 64px; border-radius: 32px; font-size: 28px; background: ${md('surface-container-high', '--secondary-background-color')}; }
+      .icon { min-width: 64px; min-height: 64px; border-radius: 32px; font-size: 28px; background: var(--row-bg); }
       .today { padding: 0 20px; }
-      .chips { display: flex; gap: 12px; padding: 4px 20px 8px; flex-wrap: wrap; }
+      .chips { display: flex; gap: var(--row-gap); padding: 0 var(--pad) 16px; flex-wrap: wrap; }
       .chip { display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 0 20px 0 8px; border-radius: 32px; font-size: 24px;
               border: 1px solid ${md('outline-variant', '--divider-color')}; }
       .chip.off { opacity: 0.45; }
-      .body { flex: 1; overflow: auto; padding: 0 20px 20px; }
-      .day { font-size: 26px; font-weight: 500; color: ${md('primary', '--primary-color')}; margin: 20px 4px 8px; }
-      .none { font-size: 26px; color: ${md('on-surface-variant', '--secondary-text-color')}; padding: 12px 4px; }
-      .ev { border-radius: 16px; margin-bottom: 12px; background: ${md('surface-container-high', '--secondary-background-color')}; overflow: hidden; }
-      .ev > button { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 80px; padding: 12px 16px; text-align: left; box-sizing: border-box; }
-      .when { font-size: 24px; min-width: 200px; white-space: nowrap; color: ${md('on-surface-variant', '--secondary-text-color')}; }
-      .what { flex: 1; font-size: 28px; font-weight: 500; }
-      .avs { display: flex; flex: none; width: 96px; } .avs .av + .av { margin-left: -16px; }
+      .body { flex: 1; overflow: auto; padding: 0 var(--pad) var(--pad); }
+      .day { font-size: 24px; font-weight: 500; color: ${md('primary', '--primary-color')}; margin: 16px 4px var(--row-gap); }
+      .day:first-child { margin-top: 0; }
+      .none { font-size: 24px; color: var(--muted); padding: 12px 4px; }
+      .ev { border-radius: 20px; margin-bottom: var(--row-gap); background: var(--row-bg); overflow: hidden; }
+      .ev > button { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 88px; padding: 12px 20px; text-align: left; box-sizing: border-box; }
+      .when { flex: none; width: 172px; font-size: 22px; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }
+      .what { flex: 1; min-width: 0; font-size: 26px; font-weight: 500; line-height: 1.25; }
+      .avs { display: flex; flex: none; } .avs .av + .av { margin-left: -16px; }
       .more { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 300ms var(--ease); }
       .ev.open .more { grid-template-rows: 1fr; }
       .more > div { overflow: hidden; }
-      .more p { margin: 0 16px 12px 40px; font-size: 24px; white-space: pre-line; color: ${md('on-surface-variant', '--secondary-text-color')}; }
+      .more p { margin: 0 20px 12px 92px; font-size: 22px; white-space: pre-line; color: var(--muted); } /* lines up with the time */
       .more p:first-child { margin-top: 4px; } .more p:last-child { margin-bottom: 20px; }
       .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
       .grid .dow { text-align: center; font-size: 22px; color: ${md('on-surface-variant', '--secondary-text-color')}; padding: 8px 0; }
@@ -445,11 +454,11 @@ class FamilyCalendarCard extends HTMLElement {
   }
 
   _title() {
-    const a = this._anchor, o = { month: 'long' };
+    const a = this._anchor;
     if (this._view === 'month') return a.toLocaleDateString(LANG(), { month: 'long', year: 'numeric' });
     if (this._view === 'day') return ymd(a) === ymd(new Date()) ? 'Today' : a.toLocaleDateString(LANG(), { weekday: 'long', month: 'long', day: 'numeric' });
     const end = addDays(a, VIEW_DAYS[this._view] - 1);
-    return `${a.toLocaleDateString(LANG(), { ...o, day: 'numeric' })} – ${end.toLocaleDateString(LANG(), { ...o, day: 'numeric' })}`;
+    return new Intl.DateTimeFormat(LANG(), { month: 'short', day: 'numeric' }).formatRange(a, end); // "Dec 23 – 29" fits beside the buttons
   }
 
   _days(events) {
@@ -544,7 +553,7 @@ class FamilyChoreCard extends HTMLElement {
           <rect x="4" y="37" width="16" height="15" rx="5"/><path d="M22 28 L30 9 L40 26 Z"/>
           <rect x="36" y="64" width="11" height="20" rx="3"/><rect x="80" y="64" width="11" height="20" rx="3"/></clipPath></defs>
         <path class="tail" d="M105 46 q12 -6 8 -14 q-4 -5 -8 2"/>
-        <g clip-path="url(#pigshape)"><rect class="empty" width="120" height="90"/>
+        <g clip-path="url(#pigshape)"><rect class="bg" width="120" height="90"/>
           <rect class="fill" width="120" height="90" style="transform:translateY(${shift}px)"/></g>
         <circle class="mark" cx="25" cy="37" r="2.6"/><rect class="mark" x="56" y="26" width="18" height="4" rx="2"/>
       </svg>` : '';
@@ -556,29 +565,29 @@ class FamilyChoreCard extends HTMLElement {
           ${ch.button && !ch.done ? `<button data-i="${i}">Done</button>` : ''}
         </div>`).join('');
     this.shadowRoot.innerHTML = `<style>${BASE_CSS}
-      ha-card { height: 100%; box-sizing: border-box; overflow: auto; border-radius: 28px; padding: 24px;
-                background: ${md('surface-container', '--card-background-color')}; }
-      .head { display: flex; align-items: center; gap: 20px; font-size: 36px; font-weight: 500; margin-bottom: 16px; }
-      .stars { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 40px; color: ${md('tertiary', '--accent-color')}; }
-      .stars ha-icon { --mdc-icon-size: 44px; }
+      ha-card { height: 100%; box-sizing: border-box; overflow: auto; border-radius: 28px; padding: var(--pad); background: var(--card-bg); }
+      .head { display: flex; align-items: center; gap: 16px; font-size: 32px; font-weight: 500; margin-bottom: 16px; }
+      .stars { display: flex; align-items: center; gap: 6px; font-size: 36px; color: ${md('tertiary', '--accent-color')}; }
+      .stars ha-icon { --mdc-icon-size: 40px; }
       .head .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .head img { height: 88px; width: 132px; flex: none; object-fit: cover; border-radius: 14px; }
-      .pig { width: 104px; height: 78px; flex: none; }
-      .pig .empty { fill: ${md('surface-container-highest', '--secondary-background-color')}; }
+      .head .goalpic { height: 80px; width: 120px; flex: none; object-fit: cover; border-radius: 16px; }
+      .pig { width: 96px; height: 72px; flex: none; }
+      .pig .bg { fill: ${md('outline-variant', '--divider-color')}; }
       .pig .fill { fill: ${md('tertiary', '--accent-color')}; transition: transform 2500ms var(--ease); }
-      .pig .tail { fill: none; stroke-width: 4; stroke-linecap: round; stroke: ${md('surface-container-highest', '--secondary-background-color')}; }
+      .pig .tail { fill: none; stroke-width: 4; stroke-linecap: round; stroke: ${md('outline-variant', '--divider-color')}; }
       .pig .mark { fill: ${md('on-surface-variant', '--secondary-text-color')}; }
       ha-card { display: block; container-type: inline-size; }
-      .row { position: relative; display: flex; align-items: center; gap: 20px; min-height: 104px; padding: 0 16px; margin-top: 12px;
-             border-radius: 16px; font-size: 30px; background: ${md('surface-container-high', '--secondary-background-color')}; }
-      .row > ha-icon { flex: none; --mdc-icon-size: 48px; color: ${md('primary', '--primary-color')}; }
+      .row { position: relative; display: flex; align-items: center; gap: 16px; min-height: 104px; padding: 8px 8px 8px 20px; box-sizing: border-box;
+             margin-bottom: var(--row-gap); border-radius: 20px; font-size: 26px; font-weight: 500; background: var(--row-bg); }
+      .row > ha-icon { flex: none; --mdc-icon-size: 44px; color: ${md('primary', '--primary-color')}; }
       .row .n { flex: 1; min-width: 0; }
-      .pts { display: flex; align-items: center; gap: 4px; font-size: 26px; color: ${md('on-surface-variant', '--secondary-text-color')}; }
-      .pts ha-icon { --mdc-icon-size: 28px; color: ${md('tertiary', '--accent-color')}; }
-      .row button { min-width: 168px; min-height: 88px; border-radius: 44px; font-size: 30px; font-weight: 500;
+      .pts { display: flex; align-items: center; gap: 4px; padding-right: 12px; font-size: 22px; font-weight: 400; white-space: nowrap; color: var(--muted); }
+      .pts ha-icon { --mdc-icon-size: 26px; color: ${md('tertiary', '--accent-color')}; }
+      .row button { flex: none; min-width: 144px; min-height: 88px; border-radius: 44px; font-size: 26px; font-weight: 500;
                     background: ${md('primary', '--primary-color')}; color: ${md('on-primary', '--text-primary-color')}; }
       .row.done { opacity: 0.55; } .row.done .n { text-decoration: line-through; }
-      .empty { font-size: 28px; padding: 32px 8px; color: ${md('on-surface-variant', '--secondary-text-color')}; }
+      .empty { font-size: 24px; padding: 12px 4px; color: var(--muted); }
+      .row.nope { animation: nope 400ms; } @keyframes nope { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
       .party { animation: bounce 600ms var(--ease); z-index: 1; }
       @keyframes bounce { 30% { transform: scale(1.05); } 60% { transform: scale(0.98); } }
       .burst { position: absolute; right: 84px; top: 50%; pointer-events: none; }
@@ -589,13 +598,13 @@ class FamilyChoreCard extends HTMLElement {
       .plus ha-icon { --mdc-icon-size: 44px; }
       @keyframes up { to { transform: translateY(-90px); opacity: 0; } }
       @container (max-width: 560px) { /* half-width Overview card: shrink the header so it stays on one line */
-        .head { gap: 12px; font-size: 30px; } .head .av { width: 56px !important; height: 56px !important; font-size: 22px !important; }
-        .head img { width: 88px; height: 66px; } .pig { width: 76px; height: 57px; }
-        .stars { font-size: 32px; gap: 4px; } .stars ha-icon { --mdc-icon-size: 34px; }
-        .row { gap: 14px; font-size: 28px; } .row button { min-width: 132px; } }
+        .head { gap: 12px; font-size: 28px; } .head .av { width: 56px !important; height: 56px !important; font-size: 22px !important; }
+        .head .goalpic { width: 88px; height: 64px; border-radius: 14px; } .pig { width: 76px; height: 57px; }
+        .stars { font-size: 30px; gap: 4px; } .stars ha-icon { --mdc-icon-size: 32px; }
+        .row { gap: 12px; padding-left: 16px; } .row > ha-icon { --mdc-icon-size: 40px; } .row button { min-width: 120px; } }
       @media (prefers-reduced-motion: reduce) { .party, .burst, .plus { animation: none; } }
     </style><ha-card>
-      <div class="head">${avatar(p, 72)}<span class="n">${esc(c.name)}</span><img src="/local/goals/${esc(c.slug)}.jpg" alt="" onerror="this.remove()">${pig}<span class="stars" aria-label="${esc(d?.unit || '')}"><ha-icon icon="${icon}"></ha-icon>${d ? d.points : '–'}</span></div>
+      <div class="head">${avatar(p, 64)}<span class="n">${esc(c.name)}</span><img class="goalpic" src="/local/goals/${esc(c.slug)}.jpg" alt="" onerror="this.remove()">${pig}<span class="stars" aria-label="${esc(d?.unit || '')}"><ha-icon icon="${icon}"></ha-icon>${d ? d.points : '–'}</span></div>
       ${body}
     </ha-card>`;
     // Re-render starts the pig at its old level, then it fills slowly to the new one.
@@ -606,9 +615,15 @@ class FamilyChoreCard extends HTMLElement {
   _done(i, btn) {
     const ch = this._d.chores[i];
     if (!ch?.button || this._party) return;
-    this._hass.callService('button', 'press', { entity_id: ch.button });
     const row = btn.closest('.row');
     btn.disabled = true;
+    this._hass.callService('button', 'press', { entity_id: ch.button }).then(() => this._celebrate(row, ch), err => {
+      console.error('family-chore-card: claim failed', err); // e.g. ChoreOps refuses the Hub user (see Kiosk mode)
+      btn.disabled = false; row.classList.add('nope'); setTimeout(() => row.classList.remove('nope'), 400);
+    });
+  }
+  _celebrate(row, ch) {
+    this._party = true;
     row.classList.add('party');
     const stars = Array.from({ length: 10 }, (_, k) => {
       const a = (k / 10) * 2 * Math.PI, r = 110 + Math.random() * 60;
