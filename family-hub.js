@@ -17,6 +17,17 @@ const WX_ICON = { 'clear-night': 'weather-night', cloudy: 'weather-cloudy', exce
   pouring: 'weather-pouring', rainy: 'weather-rainy', snowy: 'weather-snowy', 'snowy-rainy': 'weather-snowy-rainy', sunny: 'weather-sunny',
   windy: 'weather-windy', 'windy-variant': 'weather-windy-variant' };
 const wxIcon = c => `mdi:${WX_ICON[c] || 'weather-cloudy'}`;
+// Moon phase from the date alone (no Moon integration needed): days since a known new moon, modulo the synodic month.
+const SYNODIC = 29.530588853, NEW_MOON = Date.UTC(2000, 0, 6, 18, 14);
+const MOON = [['New moon', 'new'], ['Waxing crescent', 'waxing-crescent'], ['First quarter', 'first-quarter'], ['Waxing gibbous', 'waxing-gibbous'],
+              ['Full moon', 'full'], ['Waning gibbous', 'waning-gibbous'], ['Last quarter', 'last-quarter'], ['Waning crescent', 'waning-crescent']];
+function moonPhase(date) {
+  const age = (((date - NEW_MOON) / 864e5) % SYNODIC + SYNODIC) % SYNODIC;
+  const [name, icon] = MOON[Math.round(age / SYNODIC * 8) % 8];
+  const toFull = (SYNODIC / 2 - age + SYNODIC) % SYNODIC, toNew = SYNODIC - age;
+  return { name, icon: `mdi:moon-${icon}`, lit: Math.round((1 - Math.cos(2 * Math.PI * age / SYNODIC)) / 2 * 100),
+           next: toFull < toNew ? ['Full moon', Math.round(toFull)] : ['New moon', Math.round(toNew)] };
+}
 const navigate = path => {
   const base = location.pathname.split('/').slice(0, 2).join('/'); // "/family-hub"
   history.pushState(null, '', `${base}/${path}`);
@@ -158,6 +169,8 @@ class FamilyHubView extends HTMLElement {
       .now ha-icon { --mdc-icon-size: 140px; color: ${md('primary', '--primary-color')}; }
       .now .big { font-size: 128px; line-height: 1; }
       .now .cond { font-size: 40px; }
+      .moon { display: flex; align-items: center; gap: 24px; } .moon .cond { font-size: 32px; } .moon .facts { margin-top: 4px; }
+      .moon ha-icon { --mdc-icon-size: 88px; color: ${md('primary', '--primary-color')}; }
       .facts { font-size: 28px; color: ${md('on-surface-variant', '--secondary-text-color')}; margin-top: 8px; }
       .sheet h3 { font-size: 30px; font-weight: 500; margin: 40px 0 16px; color: ${md('primary', '--primary-color')}; }
       .hours { display: flex; gap: 16px; overflow-x: auto; padding-bottom: 8px; }
@@ -212,7 +225,10 @@ class FamilyHubView extends HTMLElement {
       e.currentTarget.lastChild.textContent = 'Refreshing…';
       const cals = Object.keys(this._hass.states).filter(id => id.startsWith('calendar.'));
       const ask = cals.length ? this._hass.callService('homeassistant', 'update_entity', { entity_id: cals }) : Promise.resolve();
-      Promise.race([ask.catch(() => {}), new Promise(ok => setTimeout(ok, 10000))]).then(() => location.reload());
+      // Hard refresh: drop the service worker's Cache Storage so nothing stale is served; the login lives in localStorage and stays.
+      // HACS gives family-hub.js a new ?hacstag= on every update, so the browser's HTTP cache can't serve the old file either.
+      const clear = window.caches ? caches.keys().then(ks => Promise.all(ks.map(k => caches.delete(k)))).catch(() => {}) : Promise.resolve();
+      Promise.race([Promise.all([ask.catch(() => {}), clear]), new Promise(ok => setTimeout(ok, 10000))]).then(() => location.reload());
     });
     out.addEventListener('click', () => {
       if (!out.classList.contains('confirm')) {
@@ -292,12 +308,15 @@ class FamilyHubView extends HTMLElement {
         <ha-icon icon="${wxIcon(f.condition)}"></ha-icon><span class="c">${esc(condText(f.condition))}</span>
         <span class="rain">${f.precipitation_probability ? `${r(f.precipitation_probability)}%` : ''}</span>
         <span class="hl">${r(f.templow)}° / ${r(f.temperature)}°</span></div>`).join('');
+    const moon = moonPhase(new Date());
     this.shadowRoot.querySelector('.sheet').innerHTML = `<button class="close" aria-label="Close">×</button>
       <div class="now"><ha-icon icon="${wxIcon(s.state)}"></ha-icon><div><div class="big">${r(a.temperature)}${esc(u)}</div>
       <div class="cond">${esc(h.formatEntityState ? h.formatEntityState(s) : s.state)}</div></div></div>
       ${facts ? `<div class="facts">${esc(facts)}</div>` : ''}
       ${hours ? `<h3>Next 12 hours</h3><div class="hours">${hours}</div>` : ''}
-      ${days ? `<h3>7 days</h3>${days}` : ''}`;
+      ${days ? `<h3>7 days</h3>${days}` : ''}
+      <h3>Moon</h3><div class="moon"><ha-icon icon="${moon.icon}"></ha-icon><div><div class="cond">${moon.name}</div>
+        <div class="facts">${moon.lit}% lit · ${moon.next[0] === moon.name ? 'Peaks' : moon.next[0]} ${moon.next[1] === 0 ? 'today' : moon.next[1] === 1 ? 'tomorrow' : `in ${moon.next[1]} days`}</div></div></div>`;
   }
 }
 
@@ -412,7 +431,7 @@ class FamilyCalendarCard extends HTMLElement {
       .seg button.on { background: ${md('secondary-container', '--primary-color')}; color: ${md('on-secondary-container', '--text-primary-color')}; }
       .icon { min-width: 64px; min-height: 64px; border-radius: 32px; font-size: 28px; background: var(--row-bg); }
       .today { padding: 0 20px; }
-      .chips { display: flex; gap: var(--row-gap); padding: 0 var(--pad) 16px; flex-wrap: wrap; }
+      .chips { display: flex; gap: var(--row-gap); padding: 0 var(--pad) 16px; flex-wrap: wrap; } .chips:empty { display: none; }
       .chip { display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 0 20px 0 8px; border-radius: 32px; font-size: 24px;
               border: 1px solid ${md('outline-variant', '--divider-color')}; }
       .chip.off { opacity: 0.45; }
@@ -675,4 +694,4 @@ if (typeof customElements !== 'undefined') {
   customElements.define('family-calendar-card', FamilyCalendarCard);
   customElements.define('family-chore-card', FamilyChoreCard);
 }
-if (typeof module !== 'undefined') module.exports = { FamilyHubStrategy, viewRange, mergeEvents, eventsOn, choreData };
+if (typeof module !== 'undefined') module.exports = { FamilyHubStrategy, viewRange, mergeEvents, eventsOn, choreData, moonPhase };
