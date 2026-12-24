@@ -149,7 +149,8 @@ class FamilyHubView extends HTMLElement {
     root.innerHTML = `<style>${BASE_CSS}
       .frame { display: grid; grid-template-rows: auto 1fr 168px; height: 100vh; box-sizing: border-box;
                background: ${md('surface', '--primary-background-color')}; color: ${md('on-surface', '--primary-text-color')}; }
-      .top { display: flex; align-items: center; justify-content: space-between; padding: var(--pad) var(--pad) 0 calc(var(--pad) + 8px); }
+      .top { display: flex; align-items: center; justify-content: space-between; padding: var(--pad) var(--pad) 0 calc(var(--pad) + 8px);
+              box-sizing: border-box; min-height: calc(var(--pad) + 168px); } /* same height on every view, whatever sits in it */
       .time { font-size: 120px; font-weight: 400; line-height: 1; letter-spacing: -2px; white-space: nowrap; }
       .date { font-size: 32px; color: ${md('on-surface-variant', '--secondary-text-color')}; margin-top: 8px; }
       .wx { text-align: right; border-radius: 28px; padding: 20px 32px; background: var(--card-bg); }
