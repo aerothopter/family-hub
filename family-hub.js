@@ -81,7 +81,7 @@ class FamilyHubStrategy extends HTMLElement {
 
     const home = [];
     if (famCals.length) home.push({ type: 'custom:family-calendar-card', calendars: famCals, default_view: 'day', views: ['day'], simple: true });
-    const tabs = ls => ({ type: 'custom:family-hub-tabs', tabs: ls.map(([label, entity]) => ({ label, card: { type: 'todo-list', entity, hide_create: true } })) });
+    const tabs = ls => ({ type: 'custom:family-hub-tabs', tabs: ls.map(([label, card]) => ({ label, card: typeof card === 'string' ? { type: 'todo-list', entity: card, hide_create: true } : card })) });
     if (lists.length) home.push(tabs(lists));
     const chores = p => ({ type: 'custom:family-chore-card', name: p.name, slug: p.slug, picture: p.picture, color: p.color });
     for (const p of people) if (p.kid) home.push(chores(p));
@@ -94,6 +94,8 @@ class FamilyHubStrategy extends HTMLElement {
                         views: p.kid ? ['day', 'week'] : ['day', 'week', 'month'] });
       if (p.kid) c.push(chores(p));
       const mine = [['To-do', `todo.${p.slug}`], ['Groceries', 'todo.groceries']].filter(([, e]) => has(e));
+      // Adults also get a tab per kid to skip chores for the day (no credit; it comes back next time it's due).
+      if (!p.kid) mine.push(...people.filter(k => k.kid).map(k => [k.name, { ...chores(k), skip: true }]));
       if (!p.kid && mine.length) c.push(tabs(mine));
       // Hidden from HA's view tabs: with only Home visible, HA draws no tab bar. The photo bar navigates instead.
       views.push({ ...view(p.slug, p.name, 'person', c), visible: false });
@@ -347,7 +349,7 @@ class FamilyHubTabs extends HTMLElement {
       .body { flex: 1; overflow: auto; padding: 0 var(--pad) var(--pad); }
       .body > * { display: none; } .body > .on { display: block; }
       /* HA's to-do card is sized for phones: blend it into our card, and zoom it to touch size (text ~25 px, rows ~84 px). */
-      .body > * { zoom: 1.75; border-radius: 11px; overflow: hidden; --ha-card-background: var(--row-bg); --card-background-color: var(--row-bg);
+      .body > :not(family-chore-card) { zoom: 1.75; border-radius: 11px; overflow: hidden; --ha-card-background: var(--row-bg); --card-background-color: var(--row-bg);
                   --ha-card-border-width: 0; --ha-card-box-shadow: none; --ha-card-border-radius: 11px; }
     </style><ha-card><div class="tabs">${this._c.tabs.map((t, i) => `<button data-i="${i}">${esc(t.label)}</button>`).join('')}</div><div class="body"></div></ha-card>`;
     root.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { this._i = +b.dataset.i; this._show(); } });
@@ -588,7 +590,9 @@ function choreData(states, names) {
   const chores = rows.filter(r => r.primary_group === 'today' || r.state === 'overdue').map(r => {
     const at = states[r.eid]?.attributes || {};
     return { eid: r.eid, name: r.name, icon: at.icon || 'mdi:checkbox-marked-circle-outline', points: +at.default_points || 0,
-             done: CHORE_DONE.includes(r.state), button: at.can_claim ? at.claim_button_eid : null };
+             done: CHORE_DONE.includes(r.state), button: at.can_claim ? at.claim_button_eid : null,
+             // choreops.skip_chore_due_date needs a due date; shared/rotation chores refuse user_name (skips for every kid).
+             skip: at.due_date ? { chore_name: at.chore_name || r.name, ...(!at.completion_criteria || at.completion_criteria === 'independent' ? { user_name: at.user_name } : {}) } : null };
   }).sort((x, y) => x.done - y.done);
   const pointsEid = (a.core_sensors || {}).points_eid;
   const pts = states[pointsEid];
@@ -612,6 +616,7 @@ class FamilyChoreCard extends HTMLElement {
   }
   _render() {
     if (!this.shadowRoot) {
+      this.toggleAttribute('skip', !!this._c.skip); // inside an adult's tabs: just the rows, with Skip
       this.attachShadow({ mode: 'open' });
       this.shadowRoot.addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (b) this._done(+b.dataset.i, b); });
     }
@@ -628,7 +633,8 @@ class FamilyChoreCard extends HTMLElement {
       : d.chores.map((ch, i) => `<div class="row ${ch.done ? 'done' : ''}">
           <ha-icon icon="${esc(ch.icon)}"></ha-icon><span class="n">${esc(ch.name)}</span>
           <span class="pts">+${ch.points} <ha-icon icon="${icon}"></ha-icon></span>
-          ${ch.button && !ch.done ? `<button data-i="${i}">Done</button>` : ''}
+          ${c.skip ? (ch.skip && !ch.done ? `<button class="skip" data-i="${i}">Skip</button>` : '')
+                   : (ch.button && !ch.done ? `<button data-i="${i}">Done</button>` : '')}
         </div>`).join('');
     this.shadowRoot.innerHTML = `<style>${BASE_CSS}
       ha-card { height: 100%; box-sizing: border-box; overflow: auto; border-radius: 28px; padding: var(--pad); background: var(--card-bg); }
@@ -649,6 +655,8 @@ class FamilyChoreCard extends HTMLElement {
       .pts ha-icon { --mdc-icon-size: 26px; color: ${md('tertiary', '--accent-color')}; }
       .row button { flex: none; min-width: 144px; min-height: 88px; border-radius: 44px; font-size: 26px; font-weight: 500;
                     background: ${md('primary', '--primary-color')}; color: ${md('on-primary', '--text-primary-color')}; }
+      .row button.skip { background: ${md('secondary-container', '--secondary-background-color')}; color: ${md('on-secondary-container', '--primary-text-color')}; }
+      :host([skip]) ha-card { padding: 0; background: none; overflow: visible; } :host([skip]) .head { display: none; }
       .row.done { opacity: 0.55; } .row.done .n { text-decoration: line-through; }
       .empty { font-size: 24px; padding: 12px 4px; color: var(--muted); }
       .row.nope { animation: nope 400ms; } @keyframes nope { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
@@ -678,12 +686,21 @@ class FamilyChoreCard extends HTMLElement {
   }
   _done(i, btn) {
     const ch = this._d.chores[i];
+    if (this._c.skip) return this._skip(ch, btn);
     if (!ch?.button || this._party) return;
     const row = btn.closest('.row');
     btn.disabled = true;
     this._hass.callService('button', 'press', { entity_id: ch.button }).then(() => this._celebrate(row, ch), err => {
       console.error('family-chore-card: claim failed', err); // e.g. ChoreOps refuses the Hub user (see Kiosk mode)
       btn.disabled = false; row.classList.add('nope'); setTimeout(() => row.classList.remove('nope'), 400);
+    });
+  }
+  _skip(ch, btn) {
+    if (!ch?.skip || btn.disabled) return;
+    btn.disabled = true; // each call moves the due date one more occurrence, so never twice
+    this._hass.callService('choreops', 'skip_chore_due_date', ch.skip).catch(err => {
+      console.error('family-chore-card: skip failed', err);
+      btn.disabled = false; const row = btn.closest('.row'); row.classList.add('nope'); setTimeout(() => row.classList.remove('nope'), 400);
     });
   }
   _celebrate(row, ch) {
