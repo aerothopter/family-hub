@@ -392,6 +392,14 @@ const eventsOn = (events, day) => {
   const next = addDays(day, 1);
   return events.filter(ev => ev.s < next && ev.e > day).sort((a, b) => (b.allDay - a.allDay) || (a.s - b.s));
 };
+// "9 – 10:30 AM": minutes only when not on the hour; the AM/PM shows once when both ends share it.
+function timeRange(s, e, lang) {
+  const parts = d => new Intl.DateTimeFormat(lang, d.getMinutes() ? { hour: 'numeric', minute: '2-digit' } : { hour: 'numeric' }).formatToParts(d);
+  const a = parts(s), b = parts(e), period = p => p.find(x => x.type === 'dayPeriod')?.value;
+  const join = p => p.map(x => x.value).join('').trim();
+  const start = period(a) && period(a) === period(b) ? join(a.filter(x => x.type !== 'dayPeriod')) : join(a);
+  return `${start} – ${join(b)}`;
+}
 const plainText = html => (html ? new DOMParser().parseFromString(html, 'text/html').body.textContent : '');
 
 class FamilyCalendarCard extends HTMLElement {
@@ -532,10 +540,10 @@ class FamilyCalendarCard extends HTMLElement {
 
   _list(evs) {
     if (!evs.length) return '<div class="none">Nothing scheduled</div>';
-    const cals = this._c.calendars, hm = new Intl.DateTimeFormat(LANG(), { hour: 'numeric', minute: '2-digit' });
+    const cals = this._c.calendars;
     return evs.map(ev => {
       const owners = ev.cals.map(i => cals[i]);
-      const range = ev.allDay ? 'All day' : hm.formatRange(ev.s, ev.e); // "9:00 – 10:00 AM" 
+      const range = ev.allDay ? 'All day' : timeRange(ev.s, ev.e, LANG());
       const desc = plainText(ev.description).trim();
       return `<div class="ev ${ev.k === this._open ? 'open' : ''}" data-k="${esc(ev.k)}">
         <button data-act="ev" data-v="${esc(ev.k)}" aria-expanded="${ev.k === this._open}">
@@ -696,4 +704,4 @@ if (typeof customElements !== 'undefined') {
   customElements.define('family-calendar-card', FamilyCalendarCard);
   customElements.define('family-chore-card', FamilyChoreCard);
 }
-if (typeof module !== 'undefined') module.exports = { FamilyHubStrategy, viewRange, mergeEvents, eventsOn, choreData, moonPhase, moonSvg };
+if (typeof module !== 'undefined') module.exports = { FamilyHubStrategy, viewRange, mergeEvents, eventsOn, choreData, moonPhase, moonSvg, timeRange };
