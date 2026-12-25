@@ -139,13 +139,15 @@ class FamilyHubView extends HTMLElement {
     if (this._c && this._c.path !== 'home') this._idle = setTimeout(() => navigate('home'), 120000);
   }
   // Light while the sun is up, dark after sunset. 'settheme' is HA's internal frontend event (undocumented).
+  // Checked on every update, not just when the sun changes: HA can re-apply the saved theme choice later (after a
+  // reconnect, or when its theme settings load after us), which used to leave the Hearth dark all day.
   _sun() {
     const s = this._hass.states['sun.sun']?.state;
-    if (!s || s === this._sunSeen) return;
-    this._sunSeen = s;
+    if (!s) return;
     const dark = s === 'below_horizon';
-    if (this._hass.themes?.darkMode !== dark)
-      this.dispatchEvent(new CustomEvent('settheme', { detail: { dark }, bubbles: true, composed: true }));
+    if (this._hass.themes?.darkMode === dark || Date.now() - (this._sunAt || 0) < 30000) return; // at most every 30 s
+    this._sunAt = Date.now();
+    this.dispatchEvent(new CustomEvent('settheme', { detail: { dark }, bubbles: true, composed: true }));
   }
 
   async _build() {
