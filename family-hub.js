@@ -606,6 +606,16 @@ class FamilyCalendarCard extends HTMLElement {
 /* ---------------- Chore card: one kid's ChoreOps chores for today, stars and savings goal ---------------- */
 const CHORE_DONE = ['approved', 'completed', 'approved_in_part', 'completed_in_part', 'completed_by_other'];
 // Reads ChoreOps' per-kid dashboard helper (matched by name), as its dashboard templates do. Pure, exported for the self-check.
+// Points as ChoreOps' "Dashboard points precision" option shows them (same rules as its own dashboard templates).
+function fmtPoints(v, precision) {
+  // Python rounds halves to even (2.5 -> 2), so match it or a 0.25-point chore could show differently than in ChoreOps.
+  const even = (x, d) => { const m = 10 ** d, y = x * m, r = Math.round(y); return (Math.abs(y % 1) === 0.5 && r % 2 ? r - 1 : r) / m; };
+  v = even(+v || 0, 2);
+  if (precision === 'fixed_1') return even(v, 1).toFixed(1);
+  if (precision === 'fixed_2') return v.toFixed(2);
+  if (precision === 'adaptive') return String(v); // 3, 2.5 or 2.25
+  return String(even(v, 0)); // fixed_0, ChoreOps' default
+}
 function choreData(states, names) {
   const want = names.map(n => String(n).toLowerCase());
   const helper = Object.values(states).find(s => s.attributes.purpose === 'purpose_dashboard_helper'
@@ -613,20 +623,21 @@ function choreData(states, names) {
   if (!helper) return null;
   const a = helper.attributes;
   const rows = [...(a.chores || []), ...((a.dashboard_helpers || {}).chore_helper_eids || []).flatMap(e => states[e]?.attributes.chores || [])];
+  const prec = String((a.dashboard_config || {}).points_precision || 'fixed_0').toLowerCase();
   const chores = rows.filter(r => r.primary_group === 'today' || r.state === 'overdue').map(r => {
     const at = states[r.eid]?.attributes || {};
-    return { eid: r.eid, name: r.name, icon: at.icon || 'mdi:checkbox-marked-circle-outline', points: +at.default_points || 0,
+    return { eid: r.eid, name: r.name, icon: at.icon || 'mdi:checkbox-marked-circle-outline', points: fmtPoints(at.default_points, prec),
              done: CHORE_DONE.includes(r.state), button: at.can_claim ? at.claim_button_eid : null,
              // choreops.skip_chore_due_date needs a due date; shared/rotation chores refuse user_name (skips for every kid).
              skip: at.due_date ? { chore_name: at.chore_name || r.name, ...(!at.completion_criteria || at.completion_criteria === 'independent' ? { user_name: at.user_name } : {}) } : null };
   }).sort((x, y) => x.done - y.done);
   const pointsEid = (a.core_sensors || {}).points_eid;
   const pts = states[pointsEid];
-  const points = Math.floor(+pts?.state || 0);
+  const value = +pts?.state || 0, points = fmtPoints(value, prec);
   // Savings goal: the kid's most expensive ChoreOps reward.
   const goal = (a.rewards || []).reduce((g, r) => (+r.cost > +(g?.cost || 0) ? r : g), null);
   // Icon and name chosen in ChoreOps' points settings; with no icon set, ChoreOps' own default is a star.
-  return { points, icon: pts?.attributes.icon || 'mdi:star', unit: pts?.attributes.unit_of_measurement || 'Points', chores, goal: goal && { name: goal.name, cost: +goal.cost } };
+  return { value, points, icon: pts?.attributes.icon || 'mdi:star', unit: pts?.attributes.unit_of_measurement || 'Points', chores, goal: goal && { name: goal.name, cost: +goal.cost } };
 }
 
 class FamilyChoreCard extends HTMLElement {
@@ -648,7 +659,7 @@ class FamilyChoreCard extends HTMLElement {
     }
     const c = this._c, d = this._d, icon = esc(d?.icon || 'mdi:star');
     const p = { name: c.name, picture: c.picture, color: c.color };
-    const pct = d?.goal ? Math.min(100, Math.round(d.points / d.goal.cost * 100)) : 0;
+    const pct = d?.goal ? Math.min(100, Math.round(d.value / d.goal.cost * 100)) : 0;
     // Piggy bank: MDI's filled pig over its outline, revealed from the bottom by the share of the goal (no numbers, per Zach).
     // The pig spans y 2..21 of the icon's 24-unit box, so the reveal maps 0..100% onto that band.
     const inset = p => `inset(${((2 + 19 * (1 - p / 100)) / 24 * 100).toFixed(1)}% 0 0 0)`;
@@ -749,4 +760,4 @@ if (typeof customElements !== 'undefined') {
   customElements.define('family-chore-card', FamilyChoreCard);
   customElements.define('family-skip-page', FamilySkipPage);
 }
-if (typeof module !== 'undefined') module.exports = { FamilyHubStrategy, viewRange, mergeEvents, eventsOn, choreData, moonPhase, moonSvg, timeRange };
+if (typeof module !== 'undefined') module.exports = { FamilyHubStrategy, viewRange, mergeEvents, eventsOn, choreData, fmtPoints, moonPhase, moonSvg, timeRange };
