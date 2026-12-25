@@ -676,7 +676,7 @@ class FamilyChoreCard extends HTMLElement {
       : d.chores.map((ch, i) => `<div class="row ${ch.done ? 'done' : ch.skipped ? 'skipped' : ''}">
           <ha-icon icon="${esc(ch.icon)}"></ha-icon><span class="n">${esc(ch.name)}</span>
           ${ch.done ? '<span class="check" role="img" aria-label="Done"><ha-icon icon="mdi:check"></ha-icon></span>'
-                    : `<span class="pts">+${ch.points} <ha-icon icon="${icon}"></ha-icon></span>`}
+                    : ch.skipped ? '' : `<span class="pts">+${ch.points} <ha-icon icon="${icon}"></ha-icon></span>`}
           ${c.skip ? (ch.skip && !ch.done ? `<button class="skip" data-i="${i}">Skip</button>` : '')
                    : (ch.button && !ch.done ? `<button class="check" data-i="${i}" aria-label="Done"><ha-icon icon="mdi:check"></ha-icon></button>` : '')}
         </div>`).join('');
@@ -699,11 +699,11 @@ class FamilyChoreCard extends HTMLElement {
       .pts ha-icon { --mdc-icon-size: 26px; color: ${md('tertiary', '--accent-color')}; }
       .row button { flex: none; min-width: 144px; min-height: 88px; border-radius: 44px; font-size: 26px; font-weight: 500;
                     background: ${md('primary', '--primary-color')}; color: ${md('on-primary', '--text-primary-color')}; }
-      /* Done button and done mark are the same check circle: outlined while it can be tapped, filled once done (like a checkbox). */
+      /* Ready: filled round check button. Done: the same check, green, with no circle (the chore icon turns green too). */
       .row .check { flex: none; box-sizing: border-box; width: 88px; min-width: 88px; height: 88px; padding: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center;
                     background: ${md('primary', '--primary-color')}; color: ${md('on-primary', '--text-primary-color')}; --mdc-icon-size: 52px; }
-      .row button.check { background: none; border: 4px solid ${md('primary', '--primary-color')}; color: ${md('primary', '--primary-color')}; }
-      .row button.check:active { background: ${md('primary', '--primary-color')}; color: ${md('on-primary', '--text-primary-color')}; }
+      .row span.check { background: none; color: var(--success-color, var(--green-color)); --mdc-icon-size: 60px; } /* M3 has no green; HA's success color */
+      .row.done > ha-icon { color: var(--success-color, var(--green-color)); }
       .row button.skip { background: ${md('secondary-container', '--secondary-background-color')}; color: ${md('on-secondary-container', '--primary-text-color')}; }
       :host([skip]) ha-card { padding: 0; background: none; overflow: visible; } :host([skip]) .head { display: none; }
       .row.skipped { opacity: 0.55; } .row.skipped .n { text-decoration: line-through; }
