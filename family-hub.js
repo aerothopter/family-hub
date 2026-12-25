@@ -102,7 +102,7 @@ class FamilyHubStrategy extends HTMLElement {
     }
     // Phone page for adults (/family-hub/skip, via an HA app shortcut): nothing on the Hearth links to it.
     const kidsList = people.filter(p => p.kid);
-    if (kidsList.length) views.push({ path: 'skip', title: 'Skip chores', type: 'panel', visible: false,
+    if (kidsList.length) views.push({ path: 'skip', title: 'Skip chores', type: 'panel', subview: true, // subview: HA shows no view tab bar on it
       cards: [{ type: 'custom:family-skip-page', kids: kidsList.map(k => ({ ...chores(k), skip: true })) }] });
     return { title: config.title || 'Family Hub', views };
   }
