@@ -616,7 +616,9 @@ function fmtPoints(v, precision) {
   if (precision === 'adaptive') return String(v); // 3, 2.5 or 2.25
   return String(even(v, 0)); // fixed_0, ChoreOps' default
 }
-function choreData(states, names) {
+// ChoreOps keeps no record of a skip, so each Skip also writes a logbook line on the chore's sensor; every screen reads today's lines back.
+const SKIP_MSG = 'skipped for today (Family Hub)';
+function choreData(states, names, skipped = new Set()) {
   const want = names.map(n => String(n).toLowerCase());
   const helper = Object.values(states).find(s => s.attributes.purpose === 'purpose_dashboard_helper'
     && want.includes(String(s.attributes.user_name).toLowerCase()));
@@ -624,20 +626,20 @@ function choreData(states, names) {
   const a = helper.attributes;
   const rows = [...(a.chores || []), ...((a.dashboard_helpers || {}).chore_helper_eids || []).flatMap(e => states[e]?.attributes.chores || [])];
   const prec = String((a.dashboard_config || {}).points_precision || 'fixed_0').toLowerCase();
-  const chores = rows.filter(r => r.primary_group === 'today' || r.state === 'overdue').map(r => {
+  const chores = rows.filter(r => r.primary_group === 'today' || r.state === 'overdue' || skipped.has(r.eid)).map(r => {
     const at = states[r.eid]?.attributes || {};
     return { eid: r.eid, name: r.name, icon: at.icon || 'mdi:checkbox-marked-circle-outline', points: fmtPoints(at.default_points, prec),
-             done: CHORE_DONE.includes(r.state), button: at.can_claim ? at.claim_button_eid : null,
+             done: CHORE_DONE.includes(r.state), skipped: skipped.has(r.eid) && !CHORE_DONE.includes(r.state), button: at.can_claim ? at.claim_button_eid : null,
              // choreops.skip_chore_due_date needs a due date; shared/rotation chores refuse user_name (skips for every kid).
              skip: at.due_date ? { chore_name: at.chore_name || r.name, ...(!at.completion_criteria || at.completion_criteria === 'independent' ? { user_name: at.user_name } : {}) } : null };
-  }).sort((x, y) => x.done - y.done);
+  }).map(ch => (ch.skipped ? { ...ch, button: null, skip: null } : ch)).sort((x, y) => (x.done || x.skipped) - (y.done || y.skipped));
   const pointsEid = (a.core_sensors || {}).points_eid;
   const pts = states[pointsEid];
   const value = +pts?.state || 0, points = fmtPoints(value, prec);
   // Savings goal: the kid's most expensive ChoreOps reward.
   const goal = (a.rewards || []).reduce((g, r) => (+r.cost > +(g?.cost || 0) ? r : g), null);
   // Icon and name chosen in ChoreOps' points settings; with no icon set, ChoreOps' own default is a star.
-  return { value, points, icon: pts?.attributes.icon || 'mdi:star', unit: pts?.attributes.unit_of_measurement || 'Points', chores, goal: goal && { name: goal.name, cost: +goal.cost } };
+  return { eids: rows.map(r => r.eid).filter(Boolean), value, points, icon: pts?.attributes.icon || 'mdi:star', unit: pts?.attributes.unit_of_measurement || 'Points', chores, goal: goal && { name: goal.name, cost: +goal.cost } };
 }
 
 class FamilyChoreCard extends HTMLElement {
@@ -645,7 +647,9 @@ class FamilyChoreCard extends HTMLElement {
   getCardSize() { return 8; }
   set hass(h) {
     this._hass = h;
-    const d = choreData(h.states, [this._c.name, this._c.slug]);
+    const d = choreData(h.states, [this._c.name, this._c.slug], this._skips);
+    const day = ymd(new Date());
+    if (d && (day !== this._skipDay || JSON.stringify(d) !== this._sig)) { this._skipDay = day; this._loadSkips(d.eids); }
     const sig = JSON.stringify(d);
     if (sig === this._sig) return;
     this._sig = sig; this._d = d;
@@ -667,7 +671,7 @@ class FamilyChoreCard extends HTMLElement {
         <ha-icon class="fill" icon="mdi:piggy-bank" style="clip-path:${inset(this._pct ?? 0)}"></ha-icon></span>` : '';
     const body = !d ? `<div class="empty">Add ${esc(c.name)} as a user in ChoreOps to see chores here.</div>`
       : !d.chores.length ? `<div class="empty">No chores today 🎉</div>`
-      : d.chores.map((ch, i) => `<div class="row ${ch.done ? 'done' : ''}">
+      : d.chores.map((ch, i) => `<div class="row ${ch.done ? 'done' : ch.skipped ? 'skipped' : ''}">
           <ha-icon icon="${esc(ch.icon)}"></ha-icon><span class="n">${esc(ch.name)}</span>
           <span class="pts">+${ch.points} <ha-icon icon="${icon}"></ha-icon></span>
           ${c.skip ? (ch.skip && !ch.done ? `<button class="skip" data-i="${i}">Skip</button>` : '')
@@ -694,7 +698,7 @@ class FamilyChoreCard extends HTMLElement {
                     background: ${md('primary', '--primary-color')}; color: ${md('on-primary', '--text-primary-color')}; }
       .row button.skip { background: ${md('secondary-container', '--secondary-background-color')}; color: ${md('on-secondary-container', '--primary-text-color')}; }
       :host([skip]) ha-card { padding: 0; background: none; overflow: visible; } :host([skip]) .head { display: none; }
-      .row.done { opacity: 0.55; } .row.done .n { text-decoration: line-through; }
+      .row.done, .row.skipped { opacity: 0.55; } /* skipped: grayed like done, but not struck through */ .row.done .n { text-decoration: line-through; }
       .empty { font-size: 24px; padding: 12px 4px; color: var(--muted); }
       .row.nope { animation: nope 400ms; } @keyframes nope { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
       .party { animation: bounce 600ms var(--ease); z-index: 1; }
@@ -732,10 +736,29 @@ class FamilyChoreCard extends HTMLElement {
       btn.disabled = false; row.classList.add('nope'); setTimeout(() => row.classList.remove('nope'), 400);
     });
   }
+  _loadSkips(eids) {
+    // Twice: a skip made on another screen writes its logbook line just after the chore's state changes.
+    (this._skipT || []).forEach(clearTimeout);
+    this._skipT = [500, 4000].map(ms => setTimeout(async () => {
+      const start = startOfDay(new Date());
+      try {
+        const evs = await this._hass.callWS({ type: 'logbook/get_events', start_time: start.toISOString(), end_time: new Date().toISOString(), entity_ids: eids });
+        const skips = new Set(evs.filter(e => e.message === SKIP_MSG).map(e => e.entity_id));
+        if ([...skips].join() === [...(this._skips || [])].join()) return;
+        this._skips = skips;
+        const d = choreData(this._hass.states, [this._c.name, this._c.slug], skips);
+        this._sig = JSON.stringify(d); this._d = d; if (!this._party) this._render();
+      } catch (err) { console.error('family-chore-card: logbook read failed', err); }
+    }, ms));
+  }
   _skip(ch, btn) {
     if (!ch?.skip || btn.disabled) return;
     btn.disabled = true; // each call moves the due date one more occurrence, so never twice
-    this._hass.callService('choreops', 'skip_chore_due_date', ch.skip).catch(err => {
+    // A shared chore (no user_name) skips for every kid, so mark it on each kid's sensor for it.
+    const eids = ch.skip.user_name ? [ch.eid] : Object.entries(this._hass.states)
+      .filter(([, s]) => s.attributes.purpose === 'purpose_chore_status' && s.attributes.chore_name === ch.skip.chore_name).map(([e]) => e);
+    this._hass.callService('choreops', 'skip_chore_due_date', ch.skip).then(() => Promise.all(eids.filter(Boolean).map(entity_id =>
+      this._hass.callService('logbook', 'log', { name: 'Family Hub', message: SKIP_MSG, entity_id })))).catch(err => {
       console.error('family-chore-card: skip failed', err);
       btn.disabled = false; const row = btn.closest('.row'); row.classList.add('nope'); setTimeout(() => row.classList.remove('nope'), 400);
     });
