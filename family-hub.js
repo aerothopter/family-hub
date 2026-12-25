@@ -673,9 +673,10 @@ class FamilyChoreCard extends HTMLElement {
       : !d.chores.length ? `<div class="empty">No chores today 🎉</div>`
       : d.chores.map((ch, i) => `<div class="row ${ch.done ? 'done' : ch.skipped ? 'skipped' : ''}">
           <ha-icon icon="${esc(ch.icon)}"></ha-icon><span class="n">${esc(ch.name)}</span>
-          <span class="pts">+${ch.points} <ha-icon icon="${icon}"></ha-icon></span>
+          ${ch.done ? '<span class="check" role="img" aria-label="Done"><ha-icon icon="mdi:check"></ha-icon></span>'
+                    : `<span class="pts">+${ch.points} <ha-icon icon="${icon}"></ha-icon></span>`}
           ${c.skip ? (ch.skip && !ch.done ? `<button class="skip" data-i="${i}">Skip</button>` : '')
-                   : (ch.button && !ch.done ? `<button data-i="${i}">Done</button>` : '')}
+                   : (ch.button && !ch.done ? `<button class="check" data-i="${i}" aria-label="Done"><ha-icon icon="mdi:check"></ha-icon></button>` : '')}
         </div>`).join('');
     this.shadowRoot.innerHTML = `<style>${BASE_CSS}
       ha-card { height: 100%; box-sizing: border-box; overflow: auto; border-radius: 28px; padding: var(--pad); background: var(--card-bg); }
@@ -696,17 +697,22 @@ class FamilyChoreCard extends HTMLElement {
       .pts ha-icon { --mdc-icon-size: 26px; color: ${md('tertiary', '--accent-color')}; }
       .row button { flex: none; min-width: 144px; min-height: 88px; border-radius: 44px; font-size: 26px; font-weight: 500;
                     background: ${md('primary', '--primary-color')}; color: ${md('on-primary', '--text-primary-color')}; }
+      /* Done button and done mark are the same check circle: outlined while it can be tapped, filled once done (like a checkbox). */
+      .row .check { flex: none; box-sizing: border-box; width: 88px; min-width: 88px; height: 88px; padding: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+                    background: ${md('primary', '--primary-color')}; color: ${md('on-primary', '--text-primary-color')}; --mdc-icon-size: 52px; }
+      .row button.check { background: none; border: 4px solid ${md('primary', '--primary-color')}; color: ${md('primary', '--primary-color')}; }
+      .row button.check:active { background: ${md('primary', '--primary-color')}; color: ${md('on-primary', '--text-primary-color')}; }
       .row button.skip { background: ${md('secondary-container', '--secondary-background-color')}; color: ${md('on-secondary-container', '--primary-text-color')}; }
       :host([skip]) ha-card { padding: 0; background: none; overflow: visible; } :host([skip]) .head { display: none; }
-      .row.done, .row.skipped { opacity: 0.55; } /* skipped: grayed like done, but not struck through */ .row.done .n { text-decoration: line-through; }
+      .row.skipped { opacity: 0.55; } .row.skipped .n { text-decoration: line-through; }
       .empty { font-size: 24px; padding: 12px 4px; color: var(--muted); }
       .row.nope { animation: nope 400ms; } @keyframes nope { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
       .party { animation: bounce 600ms var(--ease); z-index: 1; }
       @keyframes bounce { 30% { transform: scale(1.05); } 60% { transform: scale(0.98); } }
-      .burst { position: absolute; right: 84px; top: 50%; pointer-events: none; }
+      .burst { position: absolute; right: 52px; top: 50%; pointer-events: none; }
       .burst ha-icon { position: absolute; --mdc-icon-size: 40px; color: ${md('tertiary', '--accent-color')}; animation: fly 900ms ease-out forwards; }
       @keyframes fly { to { transform: translate(var(--dx), var(--dy)) scale(0.4) rotate(180deg); opacity: 0; } }
-      .plus { position: absolute; right: 200px; top: 8px; font-size: 44px; font-weight: 700; pointer-events: none;
+      .plus { position: absolute; right: 120px; top: 8px; font-size: 44px; font-weight: 700; pointer-events: none;
               color: ${md('tertiary', '--accent-color')}; animation: up 1500ms var(--ease) forwards; }
       .plus ha-icon { --mdc-icon-size: 44px; }
       @keyframes up { to { transform: translateY(-90px); opacity: 0; } }
@@ -714,7 +720,7 @@ class FamilyChoreCard extends HTMLElement {
         .head { gap: 12px; font-size: 28px; } .head .av { width: 56px !important; height: 56px !important; font-size: 22px !important; }
         .head .goalpic { width: 88px; height: 64px; border-radius: 14px; } .pig { width: 64px; height: 64px; --mdc-icon-size: 64px; }
         .stars { font-size: 30px; gap: 4px; } .stars ha-icon { --mdc-icon-size: 32px; }
-        .row { gap: 12px; padding-left: 16px; } .row > ha-icon { --mdc-icon-size: 40px; } .row button { min-width: 120px; } }
+        .row { gap: 12px; padding-left: 16px; } .row > ha-icon { --mdc-icon-size: 40px; } .row button.skip { min-width: 120px; } }
       @media (prefers-reduced-motion: reduce) { .party, .burst, .plus { animation: none; } }
     </style><ha-card>
       <div class="head">${avatar(p, 64)}<span class="n">${esc(c.name)}</span><img class="goalpic" src="/local/goals/${esc(c.slug)}.jpg" alt="" onerror="this.remove()">${pig}<span class="stars" aria-label="${esc(d?.unit || '')}"><ha-icon icon="${icon}"></ha-icon>${d ? d.points : '–'}</span></div>
