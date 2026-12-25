@@ -100,6 +100,10 @@ class FamilyHubStrategy extends HTMLElement {
       // Hidden from HA's view tabs: with only Home visible, HA draws no tab bar. The photo bar navigates instead.
       views.push({ ...view(p.slug, p.name, 'person', c), visible: false });
     }
+    // Phone page for adults (/family-hub/skip, via an HA app shortcut): nothing on the Hearth links to it.
+    const kidsList = people.filter(p => p.kid);
+    if (kidsList.length) views.push({ path: 'skip', title: 'Skip chores', type: 'panel', visible: false,
+      cards: [{ type: 'custom:family-skip-page', kids: kidsList.map(k => ({ ...chores(k), skip: true })) }] });
     return { title: config.title || 'Family Hub', views };
   }
 }
@@ -361,6 +365,28 @@ class FamilyHubTabs extends HTMLElement {
   _show() {
     this.shadowRoot.querySelectorAll('.tabs button').forEach((b, i) => b.classList.toggle('on', i === this._i));
     (this._els || []).forEach((el, i) => el.classList.toggle('on', i === this._i));
+  }
+}
+
+/* ---------------- Skip chores page: phone-sized list of each kid's chores for today, with Skip ---------------- */
+class FamilySkipPage extends HTMLElement {
+  setConfig(c) { this._c = c; }
+  getCardSize() { return 10; }
+  set hass(h) {
+    if (!this.shadowRoot) {
+      this.attachShadow({ mode: 'open' }).innerHTML = `<style>${BASE_CSS}
+        :host { display: block; min-height: 100vh; background: ${md('surface', '--primary-background-color')}; color: ${md('on-surface', '--primary-text-color')}; }
+        .page { max-width: 640px; margin: 0 auto; padding: 16px; box-sizing: border-box; }
+        h1 { font-size: 28px; font-weight: 500; margin: 8px 4px 16px; }
+        .kid { display: flex; align-items: center; gap: 12px; font-size: 20px; font-weight: 500; margin: 24px 4px 12px; }
+        /* The chore rows are sized for the 27" Hearth; scale them to phone touch size (rows ~68 px, text ~17 px). */
+        family-chore-card { display: block; zoom: 0.65; }
+      </style><div class="page"><h1>Skip chores</h1>${this._c.kids.map((k, i) =>
+        `<div class="kid">${avatar(k, 40)}${esc(k.name)}</div><family-chore-card data-i="${i}"></family-chore-card>`).join('')}</div>`;
+      this._cards = [...this.shadowRoot.querySelectorAll('family-chore-card')];
+      this._cards.forEach((el, i) => el.setConfig(this._c.kids[i]));
+    }
+    this._cards.forEach(el => { el.hass = h; });
   }
 }
 
@@ -721,5 +747,6 @@ if (typeof customElements !== 'undefined') {
   customElements.define('family-hub-tabs', FamilyHubTabs);
   customElements.define('family-calendar-card', FamilyCalendarCard);
   customElements.define('family-chore-card', FamilyChoreCard);
+  customElements.define('family-skip-page', FamilySkipPage);
 }
 if (typeof module !== 'undefined') module.exports = { FamilyHubStrategy, viewRange, mergeEvents, eventsOn, choreData, moonPhase, moonSvg, timeRange };
